@@ -59,6 +59,7 @@
   "settings_ocr_upper_bound": "Upper Bound",
   "settings_ocr_auto_invert": "Auto Invert (Light/Dark Background)",
   "settings_ocr_auto_invert_threshold": "Brightness Threshold:",
+  "settings_ocr_live_preview": "Live Preview",
   "settings_source_similarity_threshold": "Text Similarity Threshold:",
   "settings_font_family": "Font Family",
   "settings_font_bold": "Bold",

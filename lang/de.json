@@ -59,6 +59,7 @@
   "settings_ocr_upper_bound": "Obere Grenze",
   "settings_ocr_auto_invert": "Automatische Invertierung (heller/dunkler Hintergrund)",
   "settings_ocr_auto_invert_threshold": "Helligkeitsschwelle:",
+  "settings_ocr_live_preview": "Live-Vorschau",
   "settings_source_similarity_threshold": "Textähnlichkeitsschwelle:",
   "settings_font_family": "Schriftfamilie",
   "settings_font_bold": "Fett",

@@ -59,6 +59,7 @@
   "settings_ocr_upper_bound": "Limite supérieure",
   "settings_ocr_auto_invert": "Inversion automatique (fond clair/foncé)",
   "settings_ocr_auto_invert_threshold": "Seuil de luminosité:",
+  "settings_ocr_live_preview": "Aperçu en direct",
   "settings_source_similarity_threshold": "Seuil de similarité des textes:",
   "settings_font_family": "Famille de polices",
   "settings_font_bold": "Gras",

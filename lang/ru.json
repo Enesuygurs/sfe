@@ -59,6 +59,7 @@
   "settings_ocr_upper_bound": "Верхний предел",
   "settings_ocr_auto_invert": "Автоматическое инвертирование (светлый/темный фон)",
   "settings_ocr_auto_invert_threshold": "Порог яркости:",
+  "settings_ocr_live_preview": "Предпросмотр в реальном времени",
   "settings_source_similarity_threshold": "Порог сходства текстов:",
   "settings_font_family": "Семейство шрифтов",
   "settings_font_bold": "Жирный",

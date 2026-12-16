@@ -150,8 +150,10 @@ def main_translation_loop():
                             print("İşlem: Otomatik ters çevirme kapalı.")
 
                         if isleme_modu == 'adaptif_esik':
-                            binary_type = cv2.THRESH_BINARY if ters_cevir else cv2.THRESH_BINARY_INV
-                            islenmis_img = cv2.adaptiveThreshold(gri_img, 255, cv2.ADAPTIVE_THRESH_GAUSSIAN_C, binary_type, 11, 2)
+                            # Uyarlamalı eşik düz zemini her zaman beyaza çeker; koyu zeminde açık yazıyı
+                            # koyu yazıya çevirmek için gri görüntü önce tersine çevrilir (Tesseract: koyu yazı, açık zemin).
+                            kaynak_img = gri_img if ters_cevir else cv2.bitwise_not(gri_img)
+                            islenmis_img = cv2.adaptiveThreshold(kaynak_img, 255, cv2.ADAPTIVE_THRESH_GAUSSIAN_C, cv2.THRESH_BINARY, 11, 2)
                         else:
                             binary_type = cv2.THRESH_BINARY if ters_cevir else cv2.THRESH_BINARY_INV
                             _, islenmis_img = cv2.threshold(gri_img, AYARLAR['esik_degeri'], 255, binary_type)

@@ -59,6 +59,7 @@
   "settings_ocr_upper_bound": "Limite Superior",
   "settings_ocr_auto_invert": "Inversão Automática (Fundo Claro/Escuro)",
   "settings_ocr_auto_invert_threshold": "Limite de Brilho:",
+  "settings_ocr_live_preview": "Pré-visualização ao vivo",
   "settings_source_similarity_threshold": "Limite de Similaridade de Textos:",
   "settings_font_family": "Família da Fonte",
   "settings_font_bold": "Negrito",
