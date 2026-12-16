@@ -59,6 +59,7 @@
   "settings_ocr_upper_bound": "상한",
   "settings_ocr_auto_invert": "자동 반전 (밝은/어두운 배경)",
   "settings_ocr_auto_invert_threshold": "휘도 임계값:",
+  "settings_ocr_live_preview": "실시간 미리보기",
   "settings_source_similarity_threshold": "텍스트 유사도 임계값:",
   "settings_font_family": "글꼴 패밀리",
   "settings_font_bold": "굵게",

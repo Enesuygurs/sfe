@@ -59,6 +59,7 @@
   "settings_ocr_upper_bound": "上限",
   "settings_ocr_auto_invert": "自動反転 (明るい/暗い背景)",
   "settings_ocr_auto_invert_threshold": "輝度しきい値:",
+  "settings_ocr_live_preview": "ライブプレビュー",
   "settings_source_similarity_threshold": "テキスト類似度しきい値:",
   "settings_font_family": "フォントファミリー",
   "settings_font_bold": "太字",

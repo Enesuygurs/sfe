@@ -59,6 +59,7 @@
   "settings_ocr_upper_bound": "Üst Sınır",
   "settings_ocr_auto_invert": "Otomatik Ters Çevir (Açık/Koyu Zemin)",
   "settings_ocr_auto_invert_threshold": "Parlaklık Eşiği:",
+  "settings_ocr_live_preview": "Canlı Önizleme",
   "settings_source_similarity_threshold": "Metinlerin Benzerlik Eşiği:",
   "settings_font_family": "Yazı Tipi Ailesi",
   "settings_font_bold": "Kalın",

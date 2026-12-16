@@ -101,7 +101,8 @@ def preprocess(img, mode, cfg=CFG):
         ters = m > cfg["otomatik_ters_cevirme_esigi"]
     bt = cv2.THRESH_BINARY if ters else cv2.THRESH_BINARY_INV
     if mode == "adaptif_esik":
-        return cv2.adaptiveThreshold(gri, 255, cv2.ADAPTIVE_THRESH_GAUSSIAN_C, bt, 11, 2)
+        kaynak = gri if ters else cv2.bitwise_not(gri)
+        return cv2.adaptiveThreshold(kaynak, 255, cv2.ADAPTIVE_THRESH_GAUSSIAN_C, cv2.THRESH_BINARY, 11, 2)
     _, out = cv2.threshold(gri, cfg["esik_degeri"], 255, bt)
     return out
 
