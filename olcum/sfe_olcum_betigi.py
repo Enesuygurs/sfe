@@ -216,6 +216,65 @@ def run_similarity_tests():
         rows.append(dict(a=a, b=b, benzerlik=round(SequenceMatcher(None, a, b).ratio(), 3)))
     return rows
 
+# ---- Tesseract alt süreçlerinin işlemci ve bellek kullanımı (Windows) ----
+# pytesseract her OCR çağrısında ayrı bir tesseract.exe süreci açar; psutil.Process(os.getpid()) bu süreci
+# kapsamaz. Süreç bittikten sonra tutamacı (handle) açık kaldığından süreler GetProcessTimes ile okunur.
+TESS = dict(cpu_s=0.0, tepe_mb=0.0, surec=0)
+
+def _tess_kaydet(proc):
+    import ctypes
+    from ctypes import wintypes
+    h = wintypes.HANDLE(int(proc._handle))
+    c, e, k, u = (wintypes.FILETIME() for _ in range(4))
+    if ctypes.windll.kernel32.GetProcessTimes(h, ctypes.byref(c), ctypes.byref(e), ctypes.byref(k), ctypes.byref(u)):
+        ft = lambda f: ((f.dwHighDateTime << 32) | f.dwLowDateTime) / 1e7
+        TESS["cpu_s"] += ft(k) + ft(u); TESS["surec"] += 1
+    class PMC(ctypes.Structure):
+        _fields_ = [("cb", wintypes.DWORD), ("PageFaultCount", wintypes.DWORD), ("PeakWorkingSetSize", ctypes.c_size_t),
+                    ("WorkingSetSize", ctypes.c_size_t), ("QuotaPeakPagedPoolUsage", ctypes.c_size_t), ("QuotaPagedPoolUsage", ctypes.c_size_t),
+                    ("QuotaPeakNonPagedPoolUsage", ctypes.c_size_t), ("QuotaNonPagedPoolUsage", ctypes.c_size_t),
+                    ("PagefileUsage", ctypes.c_size_t), ("PeakPagefileUsage", ctypes.c_size_t)]
+    m = PMC(); m.cb = ctypes.sizeof(PMC)
+    if ctypes.windll.psapi.GetProcessMemoryInfo(h, ctypes.byref(m), m.cb):
+        TESS["tepe_mb"] = max(TESS["tepe_mb"], m.PeakWorkingSetSize / 1e6)
+
+class _OlcenPopen(__import__("subprocess").Popen):
+    def wait(self, *a, **k):
+        r = super().wait(*a, **k)
+        if os.name == "nt" and not getattr(self, "_sfe_olculdu", False):
+            self._sfe_olculdu = True
+            try: _tess_kaydet(self)
+            except Exception: pass
+        return r
+
+def run_load_tam(seconds=20, interval=0.25, mode="renk_filtresi", scen="duz_koyu"):
+    """run_load ile aynı döngü; işlemci kullanımına Tesseract alt süreçleri de dahil edilir."""
+    import subprocess
+    eski = pytesseract.pytesseract.subprocess.Popen
+    pytesseract.pytesseract.subprocess.Popen = _OlcenPopen
+    TESS.update(cpu_s=0.0, tepe_mb=0.0, surec=0)
+    proc = psutil.Process(os.getpid()); t0p = sum(proc.cpu_times()[:2])
+    try:
+        r = run_load(seconds, interval, mode, scen)
+    finally:
+        pytesseract.pytesseract.subprocess.Popen = eski
+    py_cpu = sum(proc.cpu_times()[:2]) - t0p
+    r.update(python_cpu_s=py_cpu, tesseract_cpu_s=TESS["cpu_s"], tesseract_surec=TESS["surec"], tesseract_tepe_mb=TESS["tepe_mb"],
+             toplam_cpu_yuzde_tek_cekirdek=100 * (py_cpu + TESS["cpu_s"]) / r["sure"],
+             toplam_cpu_yuzde_tum_islemci=100 * (py_cpu + TESS["cpu_s"]) / r["sure"] / (os.cpu_count() or 1))
+    return r
+
+def run_bilesen_sayisi(n=len(SENTENCES)):
+    """Uyarlamalı eşik çıktısındaki ayrık bileşen (leke) sayısının zemin türüne göre ortalaması."""
+    res = {}
+    for scen in SCENARIOS:
+        say = []
+        for i, s_ in enumerate(SENTENCES[:n]):
+            b = preprocess(render(s_, scen, seed=i), "adaptif_esik")
+            say.append(cv2.connectedComponents(255 - b)[0] - 1)
+        res[scen] = dict(ortalama=statistics.mean(say), en_az=min(say), en_cok=max(say))
+    return res
+
 def run_load(seconds=20, interval=0.25, mode="renk_filtresi", scen="duz_koyu"):
     proc = psutil.Process(os.getpid()); img = render(SENTENCES[0], scen, seed=5)
     last = ""; cycle = []; t_end = time.time() + seconds; calls = 0

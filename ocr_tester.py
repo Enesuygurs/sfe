@@ -49,12 +49,22 @@ class OCRDetectionTool:
                     lower_bound = np.array([h_min, s_min, v_min])
                     upper_bound = np.array([h_max, s_max, v_max])
                     islenmis_img = cv2.inRange(hsv_img, lower_bound, upper_bound)
+                    islenmis_img = cv2.bitwise_not(islenmis_img)  # ana hatla aynı: Tesseract için ters çevrilir
                 else:
+                    # Ana hattaki (sfe.py) otomatik ters çevirme ve eşikleme adımlarının aynısı
                     gri_img = cv2.cvtColor(img, cv2.COLOR_BGRA2GRAY)
+                    ters_cevir = False
+                    if AYARLAR['otomatik_ters_cevirme']:
+                        h, w = gri_img.shape
+                        k = min(h, w) // 4
+                        kose_ortalamasi = np.mean([gri_img[0:k, 0:k], gri_img[0:k, w-k:w], gri_img[h-k:h, 0:k], gri_img[h-k:h, w-k:w]])
+                        ters_cevir = kose_ortalamasi > AYARLAR['otomatik_ters_cevirme_esigi']
                     if mode == 1:
-                        islenmis_img = cv2.adaptiveThreshold(gri_img, 255, cv2.ADAPTIVE_THRESH_GAUSSIAN_C, cv2.THRESH_BINARY_INV, 11, 2)
+                        kaynak_img = gri_img if ters_cevir else cv2.bitwise_not(gri_img)
+                        islenmis_img = cv2.adaptiveThreshold(kaynak_img, 255, cv2.ADAPTIVE_THRESH_GAUSSIAN_C, cv2.THRESH_BINARY, 11, 2)
                     else:
-                        _, islenmis_img = cv2.threshold(gri_img, threshold_val, 255, cv2.THRESH_BINARY)
+                        binary_type = cv2.THRESH_BINARY if ters_cevir else cv2.THRESH_BINARY_INV
+                        _, islenmis_img = cv2.threshold(gri_img, threshold_val, 255, binary_type)
 
                 islenmis_img_bgr = cv2.cvtColor(islenmis_img, cv2.COLOR_GRAY2BGR)
                 orijinal_bgr = cv2.cvtColor(img, cv2.COLOR_BGRA2BGR)
