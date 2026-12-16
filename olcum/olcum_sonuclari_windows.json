@@ -644,6 +644,87 @@
     "bellek_mb_maks": 65.540096,
     "cagri": 1
    }
-  ]
+  ],
+  "dogruluk_adaptif_duzeltme_sonrasi": {
+   "aciklama": "Uyarlamalı eşikte koyu zemin kutupluluğu düzeltildikten sonra (e4b84d8) yalnızca adaptif_esik modu yeniden ölçülmüştür. Diğer modların sonuçları 'dogruluk' anahtarındaki ilk ölçümdür.",
+   "tarih": "2026-12-16",
+   "sonuclar": {
+    "duz_koyu|adaptif_esik": {
+     "n": 30,
+     "kabul": 30,
+     "kabul_orani": 1.0,
+     "cer": 0.0052457757296466975,
+     "wer": 0.015079365079365078,
+     "tam_eslesme": 27,
+     "reddedilen": {
+      "metin_yok": 0,
+      "dusuk_guven": 0,
+      "filtre": 0
+     },
+     "t_on_isleme_ms": 1.0708199998892574,
+     "t_ocr_ms": 169.16437666641286
+    },
+    "video_dokulu|adaptif_esik": {
+     "n": 30,
+     "kabul": 0,
+     "kabul_orani": 0.0,
+     "cer": null,
+     "wer": null,
+     "tam_eslesme": 0,
+     "reddedilen": {
+      "metin_yok": 0,
+      "dusuk_guven": 1,
+      "filtre": 29
+     },
+     "t_on_isleme_ms": 1.0749699997177231,
+     "t_ocr_ms": 189.19371000016932
+    },
+    "duz_acik|adaptif_esik": {
+     "n": 30,
+     "kabul": 30,
+     "kabul_orani": 1.0,
+     "cer": 0.006760927244798212,
+     "wer": 0.018783068783068783,
+     "tam_eslesme": 26,
+     "reddedilen": {
+      "metin_yok": 0,
+      "dusuk_guven": 0,
+      "filtre": 0
+     },
+     "t_on_isleme_ms": 1.0180099999464196,
+     "t_ocr_ms": 167.6157433331658
+    },
+    "parlak_karisik|adaptif_esik": {
+     "n": 30,
+     "kabul": 0,
+     "kabul_orani": 0.0,
+     "cer": null,
+     "wer": null,
+     "tam_eslesme": 0,
+     "reddedilen": {
+      "metin_yok": 0,
+      "dusuk_guven": 0,
+      "filtre": 30
+     },
+     "t_on_isleme_ms": 0.9864566666389388,
+     "t_ocr_ms": 203.43443666667253
+    },
+    "oyun_kutusu|adaptif_esik": {
+     "n": 30,
+     "kabul": 1,
+     "kabul_orani": 0.03333333333333333,
+     "cer": 0.7931034482758621,
+     "wer": 0.8333333333333334,
+     "tam_eslesme": 0,
+     "reddedilen": {
+      "metin_yok": 0,
+      "dusuk_guven": 1,
+      "filtre": 28
+     },
+     "t_on_isleme_ms": 1.0198966667303466,
+     "t_ocr_ms": 193.22286333329734
+    }
+   }
+  }
  }
 }
