@@ -211,6 +211,7 @@ class SettingsWindow(tk.Toplevel):
         self.var_ceviri_omru = tk.StringVar(self, value=str(AYARLAR['ceviri_omru']))
         self.var_kaynak_benzerlik_esigi = tk.StringVar(self, value=str(AYARLAR['kaynak_metin_benzerlik_esigi']))
         self.var_kaynak_min_uzunluk = tk.StringVar(self, value=str(AYARLAR['kaynak_metin_min_uzunluk']))
+        self.var_baglam_satir = tk.StringVar(self, value=str(AYARLAR.get('baglam_satir_sayisi', 2)))
         self.var_isleme_modu = tk.StringVar(self, value=AYARLAR['isleme_modu'])
         self.var_esik_degeri = tk.StringVar(self, value=str(AYARLAR['esik_degeri']))
         self.var_otomatik_ters_cevirme = tk.BooleanVar(self, value=AYARLAR['otomatik_ters_cevirme'])
@@ -294,7 +295,10 @@ class SettingsWindow(tk.Toplevel):
         ttk.Label(frame, text=get_lang('settings_source_min_length')).grid(row=7, column=0, sticky='w', padx=5, pady=5)
         ttk.Entry(frame, textvariable=self.var_kaynak_min_uzunluk, validate="key", validatecommand=self.validate_integer).grid(row=7, column=1, columnspan=2, sticky='ew', padx=5, pady=5)
 
-        ttk.Checkbutton(frame, text=get_lang('settings_start_on_launch'), variable=self.var_baslangicta_baslat).grid(row=8, column=0, columnspan=3, sticky='w', padx=5, pady=10)
+        ttk.Label(frame, text=get_lang('settings_context_lines')).grid(row=8, column=0, sticky='w', padx=5, pady=5)
+        ttk.Entry(frame, textvariable=self.var_baglam_satir, validate="key", validatecommand=self.validate_integer).grid(row=8, column=1, columnspan=2, sticky='ew', padx=5, pady=5)
+
+        ttk.Checkbutton(frame, text=get_lang('settings_start_on_launch'), variable=self.var_baslangicta_baslat).grid(row=9, column=0, columnspan=3, sticky='w', padx=5, pady=10)
 
     def populate_ocr_tab(self, frame):
         frame.columnconfigure(1, weight=1)
@@ -510,6 +514,7 @@ class SettingsWindow(tk.Toplevel):
             'font_rengi': yeni_font_rengi, 'arka_plan_rengi': yeni_bg_rengi,
             'seffaflik': float(self.var_seffaflik.get()), 'ekran_ust_bosluk': int(self.var_ust_bosluk.get()), 'kontrol_araligi': float(self.var_kontrol_araligi.get()),
             'ceviri_omru': float(self.var_ceviri_omru.get()), 'kaynak_metin_benzerlik_esigi': float(self.var_kaynak_benzerlik_esigi.get()), 'kaynak_metin_min_uzunluk': int(self.var_kaynak_min_uzunluk.get()),
+            'baglam_satir_sayisi': min(5, max(0, int(self.var_baglam_satir.get() or 0))),
             'isleme_modu': self.var_isleme_modu.get(), 'esik_degeri': int(self.var_esik_degeri.get()),
             'otomatik_ters_cevirme': self.var_otomatik_ters_cevirme.get(), 'otomatik_ters_cevirme_esigi': int(float(self.var_otomatik_ters_cevirme_esigi.get())),
             'renk_alt_sinir_h': int(self.var_h_min.get()), 'renk_alt_sinir_s': int(self.var_s_min.get()), 'renk_alt_sinir_v': int(self.var_v_min.get()),

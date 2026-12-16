@@ -48,6 +48,7 @@
   "error_title_hotkey_conflict": "Conflitto Scorciatoia",
   "error_body_hotkey_conflict": "Assegna una scorciatoia diversa per ogni funzione. Lo stesso tasto non può essere usato per più funzioni.",
   "settings_source_min_length": "Lunghezza Min. Testo Sorgente",
+  "settings_context_lines": "Righe di contesto (DeepL, 0 = disattivato)",
   "settings_tab_ocr": "Impostazioni OCR",
   "settings_ocr_mode": "Modalità Elaborazione Immagine",
   "settings_ocr_grayscale_threshold": "Impostazione Soglia Scala di Grigi",

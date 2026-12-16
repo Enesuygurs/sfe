@@ -48,6 +48,7 @@
   "error_title_hotkey_conflict": "Conflit de raccourci",
   "error_body_hotkey_conflict": "Veuillez assigner un raccourci différent pour chaque fonction. La même touche ne peut pas être utilisée pour plusieurs fonctions.",
   "settings_source_min_length": "Longueur min. du texte source",
+  "settings_context_lines": "Lignes de contexte (DeepL, 0 = désactivé)",
   "settings_tab_ocr": "Paramètres OCR",
   "settings_ocr_mode": "Mode de traitement d'image",
   "settings_ocr_grayscale_threshold": "Paramètre de seuil en niveaux de gris",

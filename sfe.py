@@ -13,12 +13,14 @@ import pystray
 from PIL import Image
 import re
 from difflib import SequenceMatcher
+from collections import deque
 from config_manager import SETTINGS as AYARLAR, get_lang, get_resource_path, load_interface_language
 from gui import GuiManager
 
 gui_queue = queue.Queue()
 is_paused = False
 last_text = ""
+context_buffer = deque()  # Bağlamlı çeviri için son kaynak satırları (DeepL context)
 tray_icon = None
 icon_running = None
 icon_stopped = None
@@ -54,6 +56,8 @@ def register_hotkeys():
 def toggle_pause(*args):
     global is_paused
     is_paused = not is_paused
+    if not is_paused:
+        context_buffer.clear()  # Devam ettirildiğinde önceki bağlam geçersiz sayılır
     print(f"\n--- Çeviri {'DURDURULDU' if is_paused else 'BAŞLATILDI'} ---")
     gui_queue.put({'type': 'set_overlay', 'visible': not is_paused})
     update_tray_menu()
@@ -63,6 +67,7 @@ def quit_program(*args):
     gui_queue.put({'type': 'quit'})
 
 def select_area_and_save():
+    context_buffer.clear()  # Yeni alan seçildiğinde bağlam sıfırlanır
     should_resume_after = not is_paused
     if should_resume_after: toggle_pause()
     gui_queue.put({'type': 'open_selector', 'should_resume': should_resume_after})
@@ -198,8 +203,22 @@ def main_translation_loop():
                                     if AYARLAR['ceviri_servis'] == 'deepl':
                                         # DeepL için translator oluştur
                                         temp_translator = deepl.Translator(AYARLAR['api_anahtari'])
-                                        cevirilmis = temp_translator.translate_text(temiz_metin, target_lang=AYARLAR['hedef_dil'])
+                                        baglam_k = max(0, int(AYARLAR.get('baglam_satir_sayisi', 2)))
+                                        if baglam_k > 0 and context_buffer:
+                                            # Önceki satırlar bağlam olarak gönderilir; bağlam çevrilmez ve ücretlendirilmez
+                                            baglam = "\n".join(context_buffer)
+                                            print(f"Bağlam ({len(context_buffer)} satır): '{baglam}'")
+                                            cevirilmis = temp_translator.translate_text(temiz_metin, target_lang=AYARLAR['hedef_dil'], context=baglam)
+                                        else:
+                                            cevirilmis = temp_translator.translate_text(temiz_metin, target_lang=AYARLAR['hedef_dil'])
                                         ceviri_sonucu = cevirilmis.text
+                                        # Başarılı çeviriden sonra kaynak satır tampona eklenir; en fazla k satır tutulur
+                                        if baglam_k > 0:
+                                            context_buffer.append(temiz_metin)
+                                            while len(context_buffer) > baglam_k:
+                                                context_buffer.popleft()
+                                        else:
+                                            context_buffer.clear()
                                     elif AYARLAR['ceviri_servis'] == 'google':
                                         # Google Translate için translator oluştur
                                         temp_translator = googletrans.Translator()

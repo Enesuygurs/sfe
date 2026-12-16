@@ -1,0 +1,649 @@
+{
+ "ortam": {
+  "os": "Windows-10-10.0.19045-SP0",
+  "python": "3.11.9",
+  "cpu": "Intel64 Family 6 Model 183 Stepping 1, GenuineIntel",
+  "cekirdek": 20,
+  "opencv": "5.1.0",
+  "tesseract": "5.4.0.20240606",
+  "bolge": {
+   "top": 1027,
+   "left": 687,
+   "width": 1153,
+   "height": 122
+  },
+  "hedef_dil": "TR"
+ },
+ "yakalama": {
+  "n": 200,
+  "ort": 7.568261000028542,
+  "medyan": 7.568150000224705,
+  "p95": 8.618900000328722,
+  "min": 5.823899999995774,
+  "maks": 9.547200000270095,
+  "bolge": {
+   "top": 1027,
+   "left": 687,
+   "width": 1153,
+   "height": 122
+  }
+ },
+ "deepl": {
+  "gecikme_baglamsiz_ms": {
+   "n": 80,
+   "ort": 465.46062250002933,
+   "medyan": 251.12094999985857,
+   "p95": 348.0718999999226,
+   "min": 142.5920000001497,
+   "maks": 17271.90090000022
+  },
+  "gecikme_baglamli_ms": {
+   "n": 20,
+   "ort": 356.7402399999082,
+   "medyan": 236.45964999968783,
+   "p95": 1273.1552999994165,
+   "min": 162.9374000003736,
+   "maks": 1327.01840000027
+  },
+  "karsilastirma": [
+   {
+    "no": 1,
+    "baglam": "We walked along the river for hours.",
+    "hedef": "Then we reached the bank.",
+    "baglamsiz": "Sonra bankaya vardık.",
+    "baglamli": "Sonra kıyıya vardık.",
+    "farkli": true
+   },
+   {
+    "no": 2,
+    "baglam": "I need to withdraw some money.",
+    "hedef": "Is there a bank nearby?",
+    "baglamsiz": "Yakınlarda bir banka var mı?",
+    "baglamli": "Yakınlarda bir banka var mı?",
+    "farkli": false
+   },
+   {
+    "no": 3,
+    "baglam": "The meeting starts at nine.",
+    "hedef": "Could you move the table?",
+    "baglamsiz": "Masayı yerinden oynatabilir misiniz?",
+    "baglamli": "Masayı biraz kaydırır mısın?",
+    "farkli": true
+   },
+   {
+    "no": 4,
+    "baglam": "The lights went out in the whole building.",
+    "hedef": "It was too dark to read.",
+    "baglamsiz": "Okumak için çok karanlıktı.",
+    "baglamli": "Okumak için çok karanlıktı.",
+    "farkli": false
+   },
+   {
+    "no": 5,
+    "baglam": "She handed him the keys and left.",
+    "hedef": "He didn't know what to do with them.",
+    "baglamsiz": "Onlarla ne yapacağını bilmiyordu.",
+    "baglamli": "Adam anahtarlarla ne yapacağını bilemedi.",
+    "farkli": true
+   },
+   {
+    "no": 6,
+    "baglam": "The team trained all year for the final.",
+    "hedef": "Tonight they will play the match.",
+    "baglamsiz": "Bu akşam maçı oynayacaklar.",
+    "baglamli": "Bu akşam maçı oynayacaklar.",
+    "farkli": false
+   },
+   {
+    "no": 7,
+    "baglam": "We lit a candle on the cake.",
+    "hedef": "Don't forget the light.",
+    "baglamsiz": "Işığı unutma.",
+    "baglamli": "Işığı unutma.",
+    "farkli": false
+   },
+   {
+    "no": 8,
+    "baglam": "My brother and my sister both studied medicine.",
+    "hedef": "She works at a hospital now.",
+    "baglamsiz": "Şu anda bir hastanede çalışıyor.",
+    "baglamli": "Kız kardeşim şu anda bir hastanede çalışıyor.",
+    "farkli": true
+   },
+   {
+    "no": 9,
+    "baglam": "The doctor checked the old man carefully.",
+    "hedef": "He said it was nothing serious.",
+    "baglamsiz": "Ciddi bir şey olmadığını söyledi.",
+    "baglamli": "Ciddi bir şey olmadığını söyledi.",
+    "farkli": false
+   },
+   {
+    "no": 10,
+    "baglam": "I bought a new phone yesterday.",
+    "hedef": "It was a bit expensive.",
+    "baglamsiz": "Biraz pahalıydı.",
+    "baglamli": "Biraz pahalıydı.",
+    "farkli": false
+   },
+   {
+    "no": 11,
+    "baglam": "The pilot spoke to the passengers.",
+    "hedef": "We are about to land.",
+    "baglamsiz": "Uçak birazdan inecek.",
+    "baglamli": "Birazdan iniş yapacağız.",
+    "farkli": true
+   },
+   {
+    "no": 12,
+    "baglam": "He opened the letter slowly.",
+    "hedef": "It was from his mother.",
+    "baglamsiz": "Annesinden gelmişti.",
+    "baglamli": "Mektup annesinden gelmişti.",
+    "farkli": true
+   },
+   {
+    "no": 13,
+    "baglam": "The students handed in their essays.",
+    "hedef": "Some of them were late.",
+    "baglamsiz": "Bazıları geç kalmıştı.",
+    "baglamli": "Bazıları geç kaldı.",
+    "farkli": true
+   },
+   {
+    "no": 14,
+    "baglam": "They found a cat in the garden.",
+    "hedef": "It was hungry and scared.",
+    "baglamsiz": "Açtı ve korkmuştu.",
+    "baglamli": "Kedi aç ve korkmuştu.",
+    "farkli": true
+   },
+   {
+    "no": 15,
+    "baglam": "Anna called Maria last night.",
+    "hedef": "She was very upset.",
+    "baglamsiz": "Çok üzgündü.",
+    "baglamli": "Çok üzgündü.",
+    "farkli": false
+   },
+   {
+    "no": 16,
+    "baglam": "The software update failed twice.",
+    "hedef": "We need to run it again.",
+    "baglamsiz": "Bunu bir kez daha çalıştırmamız gerekiyor.",
+    "baglamli": "Bunu tekrar çalıştırmamız gerekiyor.",
+    "farkli": true
+   },
+   {
+    "no": 17,
+    "baglam": "The chef tasted the soup.",
+    "hedef": "It needs more salt.",
+    "baglamsiz": "Biraz daha tuz eklemek lazım.",
+    "baglamli": "Biraz daha tuz eklemek lazım.",
+    "farkli": false
+   },
+   {
+    "no": 18,
+    "baglam": "I lost my wallet on the train.",
+    "hedef": "Can I file a report here?",
+    "baglamsiz": "Buradan şikayette bulunabilir miyim?",
+    "baglamli": "Buradan kayıp bildiriminde bulunabilir miyim?",
+    "farkli": true
+   },
+   {
+    "no": 19,
+    "baglam": "The old bridge was closed for repairs.",
+    "hedef": "We had to take another way.",
+    "baglamsiz": "Başka bir yoldan gitmek zorunda kaldık.",
+    "baglamli": "Başka bir yoldan gitmek zorunda kaldık.",
+    "farkli": false
+   },
+   {
+    "no": 20,
+    "baglam": "Our flight was cancelled because of the storm.",
+    "hedef": "I'm afraid we are stuck.",
+    "baglamsiz": "Korkarım ki çıkmaza girdik.",
+    "baglamli": "Korkarım ki burada mahsur kaldık.",
+    "farkli": true
+   }
+  ],
+  "deepl_surum": "1.33.0",
+  "kullanim": {
+   "karakter": 6810,
+   "limit": 500000
+  }
+ },
+ "ocr": {
+  "filtre_testleri": [
+   {
+    "girdi": "Hello world.",
+    "beklenen": "Hello world.",
+    "sonuc": "Hello world.",
+    "gecti": true,
+    "aciklama": "temiz cümle"
+   },
+   {
+    "girdi": "12 Hello there",
+    "beklenen": "Hello there",
+    "sonuc": "Hello there",
+    "gecti": true,
+    "aciklama": "baştaki rakamlar silinir"
+   },
+   {
+    "girdi": "Heeeello friends",
+    "beklenen": "Heello friends",
+    "sonuc": "Heello friends",
+    "gecti": true,
+    "aciklama": "3+ tekrar 2'ye iner"
+   },
+   {
+    "girdi": "@@@ ### %%%",
+    "beklenen": null,
+    "sonuc": null,
+    "gecti": true,
+    "aciklama": "yalnızca özel karakter"
+   },
+   {
+    "girdi": "",
+    "beklenen": null,
+    "sonuc": null,
+    "gecti": true,
+    "aciklama": "boş metin"
+   },
+   {
+    "girdi": "Hi!!",
+    "beklenen": "Hi!!",
+    "sonuc": "Hi!!",
+    "gecti": true,
+    "aciklama": "kısa metinde noktalama toleransı"
+   },
+   {
+    "girdi": "a|b|c|d|e|f|g|h|i|j|k|l",
+    "beklenen": "abcdefghijkl",
+    "sonuc": "abcdefghijkl",
+    "gecti": true,
+    "aciklama": "kontrol karakterleri temizlenir"
+   },
+   {
+    "girdi": "It's fine, really.",
+    "beklenen": "It's fine, really.",
+    "sonuc": "It's fine, really.",
+    "gecti": true,
+    "aciklama": "kesme işareti korunur"
+   },
+   {
+    "girdi": "??????????",
+    "beklenen": null,
+    "sonuc": null,
+    "gecti": true,
+    "aciklama": "yalnızca noktalama"
+   },
+   {
+    "girdi": "Ünlü şarkı",
+    "beklenen": "nl ark",
+    "sonuc": "nl ark",
+    "gecti": true,
+    "aciklama": "ASCII dışı harfler elenir (bilinen sınır)"
+   },
+   {
+    "girdi": "   spaced   out   ",
+    "beklenen": "spaced  out",
+    "sonuc": "spaced  out",
+    "gecti": true,
+    "aciklama": "kenar boşlukları kırpılır, 3+ tekrarlı boşluk 2'ye iner"
+   },
+   {
+    "girdi": "123",
+    "beklenen": null,
+    "sonuc": null,
+    "gecti": true,
+    "aciklama": "yalnızca rakam"
+   }
+  ],
+  "dogruluk": {
+   "duz_koyu|gri_esik": {
+    "n": 30,
+    "kabul": 30,
+    "kabul_orani": 1.0,
+    "cer": 0.007802593911464879,
+    "wer": 0.02294973544973545,
+    "tam_eslesme": 25,
+    "reddedilen": {
+     "metin_yok": 0,
+     "dusuk_guven": 0,
+     "filtre": 0
+    },
+    "t_on_isleme_ms": 0.2989033332596591,
+    "t_ocr_ms": 172.84735666656465
+   },
+   "duz_koyu|adaptif_esik": {
+    "n": 30,
+    "kabul": 0,
+    "kabul_orani": 0.0,
+    "cer": null,
+    "wer": null,
+    "tam_eslesme": 0,
+    "reddedilen": {
+     "metin_yok": 17,
+     "dusuk_guven": 13,
+     "filtre": 0
+    },
+    "t_on_isleme_ms": 0.8791800000532628,
+    "t_ocr_ms": 166.93694333340926
+   },
+   "duz_koyu|renk_filtresi": {
+    "n": 30,
+    "kabul": 30,
+    "kabul_orani": 1.0,
+    "cer": 0.0,
+    "wer": 0.0,
+    "tam_eslesme": 30,
+    "reddedilen": {
+     "metin_yok": 0,
+     "dusuk_guven": 0,
+     "filtre": 0
+    },
+    "t_on_isleme_ms": 0.7731066666262147,
+    "t_ocr_ms": 169.64982999998028
+   },
+   "video_dokulu|gri_esik": {
+    "n": 30,
+    "kabul": 30,
+    "kabul_orani": 1.0,
+    "cer": 0.047172640138552956,
+    "wer": 0.1529100529100529,
+    "tam_eslesme": 9,
+    "reddedilen": {
+     "metin_yok": 0,
+     "dusuk_guven": 0,
+     "filtre": 0
+    },
+    "t_on_isleme_ms": 0.3086000000015095,
+    "t_ocr_ms": 175.47937666671106
+   },
+   "video_dokulu|adaptif_esik": {
+    "n": 30,
+    "kabul": 0,
+    "kabul_orani": 0.0,
+    "cer": null,
+    "wer": null,
+    "tam_eslesme": 0,
+    "reddedilen": {
+     "metin_yok": 0,
+     "dusuk_guven": 0,
+     "filtre": 30
+    },
+    "t_on_isleme_ms": 0.8819566667322457,
+    "t_ocr_ms": 185.9130300001501
+   },
+   "video_dokulu|renk_filtresi": {
+    "n": 30,
+    "kabul": 30,
+    "kabul_orani": 1.0,
+    "cer": 0.007802593911464879,
+    "wer": 0.02294973544973545,
+    "tam_eslesme": 25,
+    "reddedilen": {
+     "metin_yok": 0,
+     "dusuk_guven": 0,
+     "filtre": 0
+    },
+    "t_on_isleme_ms": 0.7206166665431131,
+    "t_ocr_ms": 169.02278666669494
+   },
+   "duz_acik|gri_esik": {
+    "n": 30,
+    "kabul": 30,
+    "kabul_orani": 1.0,
+    "cer": 0.006287442396313364,
+    "wer": 0.019246031746031744,
+    "tam_eslesme": 26,
+    "reddedilen": {
+     "metin_yok": 0,
+     "dusuk_guven": 0,
+     "filtre": 0
+    },
+    "t_on_isleme_ms": 0.27565000006385765,
+    "t_ocr_ms": 169.90502666661388
+   },
+   "duz_acik|adaptif_esik": {
+    "n": 30,
+    "kabul": 30,
+    "kabul_orani": 1.0,
+    "cer": 0.007802593911464879,
+    "wer": 0.02294973544973545,
+    "tam_eslesme": 25,
+    "reddedilen": {
+     "metin_yok": 0,
+     "dusuk_guven": 0,
+     "filtre": 0
+    },
+    "t_on_isleme_ms": 0.7209199999730723,
+    "t_ocr_ms": 169.5014566667548
+   },
+   "duz_acik|renk_filtresi": {
+    "n": 30,
+    "kabul": 30,
+    "kabul_orani": 1.0,
+    "cer": 0.007802593911464879,
+    "wer": 0.02294973544973545,
+    "tam_eslesme": 25,
+    "reddedilen": {
+     "metin_yok": 0,
+     "dusuk_guven": 0,
+     "filtre": 0
+    },
+    "t_on_isleme_ms": 0.5231933332955425,
+    "t_ocr_ms": 183.94516666658092
+   },
+   "parlak_karisik|gri_esik": {
+    "n": 30,
+    "kabul": 4,
+    "kabul_orani": 0.13333333333333333,
+    "cer": 0.752231386235924,
+    "wer": 0.8303571428571428,
+    "tam_eslesme": 0,
+    "reddedilen": {
+     "metin_yok": 0,
+     "dusuk_guven": 2,
+     "filtre": 24
+    },
+    "t_on_isleme_ms": 0.22187666663739947,
+    "t_ocr_ms": 164.36657999984163
+   },
+   "parlak_karisik|adaptif_esik": {
+    "n": 30,
+    "kabul": 0,
+    "kabul_orani": 0.0,
+    "cer": null,
+    "wer": null,
+    "tam_eslesme": 0,
+    "reddedilen": {
+     "metin_yok": 0,
+     "dusuk_guven": 0,
+     "filtre": 30
+    },
+    "t_on_isleme_ms": 0.5704699998508053,
+    "t_ocr_ms": 202.09233333319693
+   },
+   "parlak_karisik|renk_filtresi": {
+    "n": 30,
+    "kabul": 30,
+    "kabul_orani": 1.0,
+    "cer": 0.004382680491551459,
+    "wer": 0.014484126984126983,
+    "tam_eslesme": 27,
+    "reddedilen": {
+     "metin_yok": 0,
+     "dusuk_guven": 0,
+     "filtre": 0
+    },
+    "t_on_isleme_ms": 0.4901033334135718,
+    "t_ocr_ms": 169.70343999998175
+   },
+   "oyun_kutusu|gri_esik": {
+    "n": 30,
+    "kabul": 28,
+    "kabul_orani": 0.9333333333333333,
+    "cer": 0.014113890301966338,
+    "wer": 0.03564342403628118,
+    "tam_eslesme": 21,
+    "reddedilen": {
+     "metin_yok": 0,
+     "dusuk_guven": 0,
+     "filtre": 2
+    },
+    "t_on_isleme_ms": 0.22321333335639792,
+    "t_ocr_ms": 172.6126733331815
+   },
+   "oyun_kutusu|adaptif_esik": {
+    "n": 30,
+    "kabul": 1,
+    "kabul_orani": 0.03333333333333333,
+    "cer": 0.9142857142857143,
+    "wer": 1.0,
+    "tam_eslesme": 0,
+    "reddedilen": {
+     "metin_yok": 0,
+     "dusuk_guven": 0,
+     "filtre": 29
+    },
+    "t_on_isleme_ms": 0.6103899998985677,
+    "t_ocr_ms": 197.91766333331302
+   },
+   "oyun_kutusu|renk_filtresi": {
+    "n": 30,
+    "kabul": 30,
+    "kabul_orani": 1.0,
+    "cer": 0.004382680491551459,
+    "wer": 0.014484126984126983,
+    "tam_eslesme": 27,
+    "reddedilen": {
+     "metin_yok": 0,
+     "dusuk_guven": 0,
+     "filtre": 0
+    },
+    "t_on_isleme_ms": 0.4443799999838423,
+    "t_ocr_ms": 169.9583666667119
+   }
+  },
+  "tekillestirme": {
+   "0.5": {
+    "cagri": 20,
+    "olay": 26,
+    "tarama": 208,
+    "kacirilan_olay": 6,
+    "olay_basina_cagri": 0.7692307692307693
+   },
+   "0.6": {
+    "cagri": 20,
+    "olay": 26,
+    "tarama": 208,
+    "kacirilan_olay": 6,
+    "olay_basina_cagri": 0.7692307692307693
+   },
+   "0.65": {
+    "cagri": 21,
+    "olay": 26,
+    "tarama": 208,
+    "kacirilan_olay": 5,
+    "olay_basina_cagri": 0.8076923076923077
+   },
+   "0.7": {
+    "cagri": 23,
+    "olay": 26,
+    "tarama": 208,
+    "kacirilan_olay": 3,
+    "olay_basina_cagri": 0.8846153846153846
+   },
+   "0.75": {
+    "cagri": 23,
+    "olay": 26,
+    "tarama": 208,
+    "kacirilan_olay": 3,
+    "olay_basina_cagri": 0.8846153846153846
+   },
+   "0.8": {
+    "cagri": 26,
+    "olay": 26,
+    "tarama": 208,
+    "kacirilan_olay": 2,
+    "olay_basina_cagri": 1.0
+   },
+   "0.85": {
+    "cagri": 29,
+    "olay": 26,
+    "tarama": 208,
+    "kacirilan_olay": 1,
+    "olay_basina_cagri": 1.1153846153846154
+   },
+   "0.9": {
+    "cagri": 36,
+    "olay": 26,
+    "tarama": 208,
+    "kacirilan_olay": 0,
+    "olay_basina_cagri": 1.3846153846153846
+   },
+   "0.95": {
+    "cagri": 54,
+    "olay": 26,
+    "tarama": 208,
+    "kacirilan_olay": 0,
+    "olay_basina_cagri": 2.076923076923077
+   },
+   "1.01": {
+    "cagri": 198,
+    "olay": 26,
+    "tarama": 208,
+    "kacirilan_olay": 0,
+    "olay_basina_cagri": 7.615384615384615
+   }
+  },
+  "yuk": [
+   {
+    "aralik": 0.1,
+    "sure": 20.057410717010498,
+    "tarama": 73,
+    "ort_tarama_ms": 174.12238356161512,
+    "tarama_hizi": 3.6395525339713664,
+    "cpu_yuzde": 5.8,
+    "bellek_mb_ort": 65.47326947945206,
+    "bellek_mb_maks": 65.51552,
+    "cagri": 1
+   },
+   {
+    "aralik": 0.25,
+    "sure": 20.015708923339844,
+    "tarama": 47,
+    "ort_tarama_ms": 175.23275957450716,
+    "tarama_hizi": 2.3481556501450926,
+    "cpu_yuzde": 3.8,
+    "bellek_mb_ort": 65.47595438297873,
+    "bellek_mb_maks": 65.490944,
+    "cagri": 1
+   },
+   {
+    "aralik": 0.5,
+    "sure": 20.299898624420166,
+    "tarama": 30,
+    "ort_tarama_ms": 176.04002000001248,
+    "tarama_hizi": 1.4778398924569458,
+    "cpu_yuzde": 2.6,
+    "bellek_mb_ort": 65.49940906666667,
+    "bellek_mb_maks": 65.507328,
+    "cagri": 1
+   },
+   {
+    "aralik": 1.0,
+    "sure": 21.168245792388916,
+    "tarama": 18,
+    "ort_tarama_ms": 175.39970555566876,
+    "tarama_hizi": 0.850330262438276,
+    "cpu_yuzde": 1.5,
+    "bellek_mb_ort": 65.53372444444445,
+    "bellek_mb_maks": 65.540096,
+    "cagri": 1
+   }
+  ]
+ }
+}

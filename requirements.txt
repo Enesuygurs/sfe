@@ -1,6 +1,6 @@
 opencv-python
 pytesseract
-deepl
+deepl>=1.16.1,<2
 googletrans==4.0.0rc1
 keyboard
 pystray

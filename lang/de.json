@@ -48,6 +48,7 @@
   "error_title_hotkey_conflict": "Tastenkürzel-Konflikt",
   "error_body_hotkey_conflict": "Bitte weisen Sie jeder Funktion eine andere Tastenkombination zu. Derselbe Schlüssel kann nicht für mehrere Funktionen verwendet werden.",
   "settings_source_min_length": "Quelltext Min. Länge",
+  "settings_context_lines": "Kontextzeilen (DeepL, 0 = aus)",
   "settings_tab_ocr": "OCR-Einstellungen",
   "settings_ocr_mode": "Bildverarbeitungsmodus",
   "settings_ocr_grayscale_threshold": "Graustufen-Schwelleneinstellung",

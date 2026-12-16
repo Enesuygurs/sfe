@@ -48,6 +48,7 @@
   "error_title_hotkey_conflict": "Kısayol Çakışması",
   "error_body_hotkey_conflict": "Lütfen her işlev için farklı bir kısayol tuşu atayın. Aynı tuş birden fazla işlev için kullanılamaz.",
   "settings_source_min_length": "Kaynak Metin Min. Uzunluk",
+  "settings_context_lines": "Bağlam Satır Sayısı (DeepL, 0 = kapalı)",
   "settings_tab_ocr": "OCR Ayarları",
   "settings_ocr_mode": "Görüntü İşleme Modu",
   "settings_ocr_grayscale_threshold": "Gri Tonlama Eşik Ayarı",

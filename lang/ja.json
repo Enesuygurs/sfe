@@ -48,6 +48,7 @@
   "error_title_hotkey_conflict": "ホットキー競合",
   "error_body_hotkey_conflict": "各機能に異なるホットキーを割り当ててください。同じキーを複数の機能に使用することはできません。",
   "settings_source_min_length": "ソーステキスト最小長",
+  "settings_context_lines": "文脈の行数 (DeepL、0 = オフ)",
   "settings_tab_ocr": "OCR 設定",
   "settings_ocr_mode": "画像処理モード",
   "settings_ocr_grayscale_threshold": "グレースケールしきい値設定",
