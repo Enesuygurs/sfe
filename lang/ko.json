@@ -48,6 +48,7 @@
   "error_title_hotkey_conflict": "단축키 충돌",
   "error_body_hotkey_conflict": "각 기능에 다른 단축키를 할당하세요. 같은 키를 여러 기능에 사용할 수 없습니다.",
   "settings_source_min_length": "소스 텍스트 최소 길이",
+  "settings_context_lines": "문맥 줄 수 (DeepL, 0 = 끄기)",
   "settings_tab_ocr": "OCR 설정",
   "settings_ocr_mode": "이미지 처리 모드",
   "settings_ocr_grayscale_threshold": "그레이스케일 임계값 설정",

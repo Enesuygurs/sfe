@@ -48,6 +48,7 @@
   "error_title_hotkey_conflict": "Conflito de Atalho",
   "error_body_hotkey_conflict": "Atribua um atalho diferente para cada função. A mesma tecla não pode ser usada para mais de uma função.",
   "settings_source_min_length": "Comprimento Mín. do Texto Fonte",
+  "settings_context_lines": "Linhas de contexto (DeepL, 0 = desativado)",
   "settings_tab_ocr": "Configurações OCR",
   "settings_ocr_mode": "Modo de Processamento de Imagem",
   "settings_ocr_grayscale_threshold": "Configuração de Limite de Escala de Cinza",

@@ -48,6 +48,7 @@
   "error_title_hotkey_conflict": "Конфликт горячих клавиш",
   "error_body_hotkey_conflict": "Назначьте разные горячие клавиши для каждой функции. Одна клавиша не может использоваться для нескольких функций.",
   "settings_source_min_length": "Мин. длина исходного текста",
+  "settings_context_lines": "Строки контекста (DeepL, 0 = выкл.)",
   "settings_tab_ocr": "Настройки OCR",
   "settings_ocr_mode": "Режим обработки изображения",
   "settings_ocr_grayscale_threshold": "Настройка порога оттенков серого",

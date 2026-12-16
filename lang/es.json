@@ -48,6 +48,7 @@
   "error_title_hotkey_conflict": "Conflicto de atajo",
   "error_body_hotkey_conflict": "Asigne un atajo diferente para cada función. La misma tecla no puede usarse para más de una función.",
   "settings_source_min_length": "Longitud mín. del texto fuente",
+  "settings_context_lines": "Líneas de contexto (DeepL, 0 = desactivado)",
   "settings_tab_ocr": "Ajustes OCR",
   "settings_ocr_mode": "Modo de procesamiento de imagen",
   "settings_ocr_grayscale_threshold": "Ajuste de umbral en escala de grises",

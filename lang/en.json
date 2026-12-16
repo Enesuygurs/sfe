@@ -48,6 +48,7 @@
   "error_title_hotkey_conflict": "Hotkey Conflict",
   "error_body_hotkey_conflict": "Please assign a different hotkey for each function. The same key cannot be used for more than one function.",
   "settings_source_min_length": "Source Text Min. Length",
+  "settings_context_lines": "Context Lines (DeepL, 0 = off)",
   "settings_tab_ocr": "OCR Settings",
   "settings_ocr_mode": "Image Processing Mode",
   "settings_ocr_grayscale_threshold": "Grayscale Threshold Setting",
