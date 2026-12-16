@@ -725,6 +725,111 @@
      "t_ocr_ms": 193.22286333329734
     }
    }
+  },
+  "yuk_tesseract_dahil": {
+   "aciklama": "run_load ile aynı döngü; işlemci kullanımına her OCR çağrısında açılan tesseract.exe alt süreçleri de dahildir (Windows GetProcessTimes). 'yuk' anahtarındaki ilk ölçüm yalnızca Python sürecini kapsar.",
+   "tarih": "2026-12-17",
+   "sonuclar": [
+    {
+     "aralik": 0.1,
+     "sure": 20.17117714881897,
+     "tarama": 73,
+     "ort_tarama_ms": 175.69296849326014,
+     "tarama_hizi": 3.6190252785655685,
+     "cpu_yuzde": 8.9,
+     "bellek_mb_ort": 45.56238904109589,
+     "bellek_mb_maks": 45.797376,
+     "cagri": 1,
+     "python_cpu_s": 1.828125,
+     "tesseract_cpu_s": 11.8125,
+     "tesseract_surec": 74,
+     "tesseract_tepe_mb": 28.250112,
+     "toplam_cpu_yuzde_tek_cekirdek": 67.62433793210063,
+     "toplam_cpu_yuzde_tum_islemci": 3.3812168966050313
+    },
+    {
+     "aralik": 0.25,
+     "sure": 20.216235637664795,
+     "tarama": 47,
+     "ort_tarama_ms": 179.47583829791645,
+     "tarama_hizi": 2.3248640766945985,
+     "cpu_yuzde": 6.6,
+     "bellek_mb_ort": 45.72905123404255,
+     "bellek_mb_maks": 46.383104,
+     "cagri": 1,
+     "python_cpu_s": 1.328125,
+     "tesseract_cpu_s": 7.578125,
+     "tesseract_surec": 47,
+     "tesseract_tepe_mb": 28.254208,
+     "toplam_cpu_yuzde_tek_cekirdek": 44.05493762353461,
+     "toplam_cpu_yuzde_tum_islemci": 2.2027468811767306
+    },
+    {
+     "aralik": 0.5,
+     "sure": 20.400786638259888,
+     "tarama": 30,
+     "ort_tarama_ms": 179.4164833335041,
+     "tarama_hizi": 1.4705315305703766,
+     "cpu_yuzde": 4.1,
+     "bellek_mb_ort": 45.889536,
+     "bellek_mb_maks": 46.22336,
+     "cagri": 1,
+     "python_cpu_s": 0.828125,
+     "tesseract_cpu_s": 4.828125,
+     "tesseract_surec": 30,
+     "tesseract_tepe_mb": 28.246016,
+     "toplam_cpu_yuzde_tek_cekirdek": 27.725646565962307,
+     "toplam_cpu_yuzde_tum_islemci": 1.3862823282981154
+    },
+    {
+     "aralik": 1.0,
+     "sure": 20.1572687625885,
+     "tarama": 17,
+     "ort_tarama_ms": 184.972211764355,
+     "tarama_hizi": 0.8433682261334765,
+     "cpu_yuzde": 2.4,
+     "bellek_mb_ort": 45.81568752941177,
+     "bellek_mb_maks": 45.85472,
+     "cagri": 1,
+     "python_cpu_s": 0.515625,
+     "tesseract_cpu_s": 2.6875,
+     "tesseract_surec": 17,
+     "tesseract_tepe_mb": 28.246016,
+     "toplam_cpu_yuzde_tek_cekirdek": 15.89066970196348,
+     "toplam_cpu_yuzde_tum_islemci": 0.794533485098174
+    }
+   ]
+  },
+  "uyarlamali_bilesen_sayisi": {
+   "aciklama": "Uyarlamalı eşik çıktısında ayrık bileşen (leke) sayısı; 30 cümle, zemin türüne göre.",
+   "tarih": "2026-12-17",
+   "sonuclar": {
+    "duz_koyu": {
+     "ortalama": 30.933333333333334,
+     "en_az": 24,
+     "en_cok": 38
+    },
+    "video_dokulu": {
+     "ortalama": 1857.1,
+     "en_az": 1777,
+     "en_cok": 1940
+    },
+    "duz_acik": {
+     "ortalama": 30.933333333333334,
+     "en_az": 24,
+     "en_cok": 38
+    },
+    "parlak_karisik": {
+     "ortalama": 482.26666666666665,
+     "en_az": 433,
+     "en_cok": 521
+    },
+    "oyun_kutusu": {
+     "ortalama": 4151.8,
+     "en_az": 4006,
+     "en_cok": 4324
+    }
+   }
   }
  }
 }
