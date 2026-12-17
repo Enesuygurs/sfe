@@ -1,0 +1,30 @@
+{
+ "ortam": {
+  "os": "Windows-10-10.0.19045-SP0",
+  "python": "3.11.9",
+  "cekirdek_secimi": "e1",
+  "kullanilan_mantiksal_islemci": [
+   12
+  ],
+  "toplam_mantiksal_islemci": 20
+ },
+ "sure_s": 60.23189425468445,
+ "kontrol_araligi_s": 0.25,
+ "bolge": "410,950,1100,70",
+ "ocr_cagrisi": 79,
+ "ocr_ort_ms": 293.92289873419054,
+ "ocr_medyan_ms": 293.35970000011,
+ "tarama_hizi_s": 1.3115974680450282,
+ "ceviri_cagrisi": 20,
+ "ceviri_medyan_ms": 828.5382500000651,
+ "python_cpu_s": 11.890625,
+ "tesseract_cpu_s": 20.46875,
+ "tesseract_surec": 79,
+ "cpu_yuzde_tek_cekirdek": 53.72465103483491,
+ "cpu_yuzde_kullanilan_cekirdekler": 53.72465103483491,
+ "cpu_yuzde_tum_islemci": 2.6862325517417456,
+ "tesseract_payi": 0.6325446644133269,
+ "python_bellek_ort_mb": 89.17115912605043,
+ "python_bellek_maks_mb": 89.923584,
+ "tesseract_tepe_bellek_mb": 28.205056
+}
