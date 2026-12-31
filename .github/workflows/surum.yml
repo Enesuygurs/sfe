@@ -1,0 +1,32 @@
+# v2.1.0 gibi bir etiket gönderilince paketi ve kurulum dosyasını hazırlar.
+# Sürüm taslak olarak açılır; yayımlamak elle yapılır.
+name: Sürüm
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  paket:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    env:
+      PYTHONUTF8: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: pip
+          cache-dependency-path: requirements*.txt
+      - run: choco install tesseract innosetup --no-progress -y
+      - run: python -m pip install -r requirements-dev.txt
+      - run: python -m pytest -q
+      - run: python tools/paketle.py --etiket "${{ github.ref_name }}" --zip --kurulum
+      - run: gh release create "${{ github.ref_name }}" --draft --generate-notes --title "SFE ${{ github.ref_name }}" (Get-Item dist/*.zip) (Get-Item dist/*kurulum*.exe)
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}

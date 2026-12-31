@@ -50,12 +50,18 @@ class _Painter(QStyledItemDelegate):
 
 class HistoryPage(Page):
     title = 'nav_history'
+    empty_text = 'history_empty'
+    search_text = 'history_search'
+
+    @property
+    def store(self):
+        return self.app.history
 
     def build(self):
         self._state = None
         self._timer = QTimer(self, interval=700)
         self._timer.timeout.connect(self.reload)
-        self.query = QLineEdit(placeholderText=get_lang('history_search'), clearButtonEnabled=True)
+        self.query = QLineEdit(placeholderText=get_lang(self.search_text), clearButtonEnabled=True)
         self.query.textChanged.connect(lambda _t: self.reload(force=True))
         self.copy_button = button(get_lang('history_copy'), self.copy, name='copy')
         self.export_button = button(get_lang('settings_button_export'), self.export, name='export')
@@ -104,7 +110,7 @@ class HistoryPage(Page):
         self.reload(force=True)
 
     def reload(self, force=False):
-        entries = self.app.history.entries()
+        entries = self.store.entries()
         state = (len(entries), entries[-1].start if entries else 0, entries[-1].translation if entries else '')
         if state == self._state and not force:
             return
@@ -119,7 +125,7 @@ class HistoryPage(Page):
                 self.view.selectionModel().select(self.model.index(i), self.view.selectionModel().SelectionFlag.Select)
         self.view.setVisible(bool(rows))
         self.empty.setVisible(not rows)
-        self.empty.setText(get_lang('history_no_match' if entries else 'history_empty'))
+        self.empty.setText(get_lang('history_no_match' if entries else self.empty_text))
         self._buttons()
 
     def _buttons(self):
@@ -147,3 +153,40 @@ class HistoryPage(Page):
             self.app.history.clear()
             self.reload(force=True)
         Confirm(self.window(), get_lang('history_clear_confirm'), '', get_lang('history_clear'), accept)
+
+
+class WordsPage(HistoryPage):
+    """Kaydedilen kelimeler. Çöp düğmesi yalnızca seçilenleri siler."""
+    title = 'nav_words'
+    empty_text = 'words_empty'
+    search_text = 'words_search'
+
+    @property
+    def store(self):
+        return self.app.words
+
+    def build(self):
+        self.pinned.addWidget(label(get_lang('words_hint'), 'muted', 13, wrap=True))
+        super().build()
+        self.export_button.setText(get_lang('words_anki'))
+        self.clear_button.setToolTip(get_lang('profiles_delete'))
+
+    def _buttons(self):
+        super()._buttons()
+        self.clear_button.setEnabled(self.view.selectionModel().hasSelection())
+
+    def export(self):
+        path, _ = QFileDialog.getSaveFileName(self, get_lang('words_anki'), 'kelimeler.txt', 'Anki (*.txt)')
+        if path:
+            try:
+                self.app.toast(get_lang('history_exported', count=self.store.export(path)))
+            except OSError as e:
+                self.app.toast(str(e))
+
+    def clear(self):
+        chosen = [self.model.rows[i.row()] for i in self.view.selectionModel().selectedIndexes()]
+
+        def accept():
+            self.store.remove(chosen)
+            self.reload(force=True)
+        Confirm(self.window(), get_lang('words_delete_confirm', count=len(chosen)), '', get_lang('profiles_delete'), accept)

@@ -12,7 +12,7 @@ import threading
 from dataclasses import dataclass
 from typing import Any, Optional, Tuple
 
-APP_VERSION = '2.0.0'
+APP_VERSION = '2.1.0'
 
 
 def _app_dir():
@@ -50,7 +50,8 @@ class Field:
 
 
 MODES = ('otomatik', 'renk_filtresi', 'gri_esik', 'adaptif_esik')
-SERVICES = ('deepl', 'google', 'libretranslate')
+SERVICES = ('deepl', 'google', 'libretranslate', 'llm')
+SECRET_KEYS = ('api_anahtari', 'llm_anahtari')  # dışa aktarmaya, profile ve günlüğe girmez
 
 SCHEMA = {
     # Genel
@@ -73,8 +74,16 @@ SCHEMA = {
     'anahtari_koru': Field('Genel', False),
     'kaynak_duzeltmeleri': Field('Genel', ''),
     'ceviri_duzeltmeleri': Field('Genel', ''),
+    'ek_alanlar': Field('Genel', ''),  # 'sol,üst,genişlik,yükseklik;...'
+    'sozluk': Field('Genel', ''),
+    'llm_adresi': Field('Genel', 'http://localhost:11434/v1'),
+    'llm_modeli': Field('Genel', ''),
+    'llm_anahtari': Field('Genel', ''),
+    'llm_notu': Field('Genel', ''),
     'gecmis_boyutu': Field('Genel', 500, 0, 20000),
     'ayrintili_gunluk': Field('Genel', False),
+    'otomatik_profil': Field('Genel', True),
+    'guncelleme_denetle': Field('Genel', True),
     # Tarama bölgesi (birden çok ekranda negatif olabilir)
     'top': Field('Bolge', 0),
     'left': Field('Bolge', 0),
@@ -91,11 +100,19 @@ SCHEMA = {
     'renk_ust_sinir_h': Field('OCR', 180, 0, 180),
     'renk_ust_sinir_s': Field('OCR', 30, 0, 255),
     'renk_ust_sinir_v': Field('OCR', 255, 0, 255),
-    'ocr_motoru': Field('OCR', 'otomatik', choices=('otomatik', 'pytesseract')),
+    'ocr_motoru': Field('OCR', 'otomatik', choices=('otomatik', 'rapid', 'tesseract', 'pytesseract')),
+    'yakalama': Field('OCR', 'otomatik', choices=('otomatik', 'gdi', 'dxgi')),
     'ocr_guven_esigi': Field('OCR', 70, 0, 100),
     'ocr_buyutme': Field('OCR', 'otomatik', choices=('otomatik', '1', '2', '3')),
     'degismeyen_kareyi_atla': Field('OCR', True),
     'yazim_bekleme': Field('OCR', 1.5, 0, 5),
+    # Ses
+    'sesli_oku': Field('Ses', False),
+    'ses_adi': Field('Ses', ''),  # boş: hedef dilin sesi
+    'ses_hizi': Field('Ses', 2, -10, 10),
+    'ses_duzeyi': Field('Ses', 100, 0, 100),
+    'sesten_cevir': Field('Ses', False),
+    'konusma_modeli': Field('Ses', 'base', choices=('tiny', 'base', 'small')),
     # Görünüm
     'font_ailesi': Field('Arayuz', 'Arial'),
     'font_boyutu': Field('Arayuz', 20, 6, 120),
@@ -129,15 +146,18 @@ SCHEMA = {
     'durdur_devam_et': Field('Kisayollar', 'f9'),
     'programi_kapat': Field('Kisayollar', 'f10'),
     'anlik_ceviri': Field('Kisayollar', ''),
+    'alan_cevir': Field('Kisayollar', 'f7'),
     'katmani_gizle': Field('Kisayollar', ''),
+    'sesli_oku_degistir': Field('Kisayollar', ''),
     'gecmisi_ac': Field('Kisayollar', ''),
 }
 DEFAULTS = {k: f.default for k, f in SCHEMA.items()}
 HOTKEY_KEYS = tuple(k for k, f in SCHEMA.items() if f.section == 'Kisayollar')
 # Profile girmeyenler: gizli ya da bilgisayara özgü olanlar
-NOT_IN_PROFILE = {'api_anahtari', 'anahtari_koru', 'tesseract_yolu', 'arayuz_dili', 'tema', 'baslangicta_baslat', 'tepside_baslat',
-                  'ayrintili_gunluk', 'onbellek_diskte', 'libretranslate_adresi', *HOTKEY_KEYS}
-PROTECTED_KEY = 'api_anahtari_korumali'
+NOT_IN_PROFILE = {*SECRET_KEYS, 'llm_adresi', 'anahtari_koru', 'tesseract_yolu', 'arayuz_dili', 'tema', 'baslangicta_baslat', 'tepside_baslat',
+                  'ayrintili_gunluk', 'otomatik_profil', 'guncelleme_denetle', 'onbellek_diskte', 'libretranslate_adresi', *HOTKEY_KEYS}
+GAME_KEY = 'oyun'  # profil dosyasında: bu program öne gelince profil kendiliğinden yüklenir
+PROTECTED_KEY = 'api_anahtari_korumali'  # şifreli değer: <ayar adı>_korumali
 
 SETTINGS = {}
 LANG_STRINGS = {}
@@ -233,7 +253,27 @@ def _decode(value):
     return re.sub(r'\\(.)', lambda m: {'n': '\n', '\\': '\\'}.get(m.group(1), m.group(0)), value)
 
 
-_MULTILINE = {'kaynak_duzeltmeleri', 'ceviri_duzeltmeleri'}
+_MULTILINE = {'kaynak_duzeltmeleri', 'ceviri_duzeltmeleri', 'sozluk', 'llm_notu'}
+
+
+MAX_EXTRA = 3
+
+
+def extra_regions(text=None):
+    """Asıl altyazının yanında okunan alanlar: [{left, top, width, height}]"""
+    result = []
+    for part in (SETTINGS['ek_alanlar'] if text is None else text).split(';'):
+        try:
+            left, top, width, height = (int(n) for n in part.split(','))
+        except ValueError:
+            continue
+        if width >= 10 and height >= 10:
+            result.append({'left': left, 'top': top, 'width': width, 'height': height})
+    return result[:MAX_EXTRA]
+
+
+def pack_regions(regions):
+    return ';'.join(f"{r['left']},{r['top']},{r['width']},{r['height']}" for r in regions)
 
 
 def save_settings():
@@ -245,13 +285,14 @@ def save_settings():
             value = SETTINGS.get(key, field.default)
             text = _encode(value) if key in _MULTILINE else str(value).replace('\n', ' ')
             config.set(field.section, key, text)
-        config.remove_option('Genel', PROTECTED_KEY)
-        if SETTINGS.get('anahtari_koru') and SETTINGS.get('api_anahtari'):
-            from core.winapi import dpapi_protect
-            protected = dpapi_protect(SETTINGS['api_anahtari'])
-            if protected:
-                config.set('Genel', 'api_anahtari', '')
-                config.set('Genel', PROTECTED_KEY, protected)
+        for key in SECRET_KEYS:
+            config.remove_option('Genel', key + '_korumali')
+            if SETTINGS.get('anahtari_koru') and SETTINGS.get(key):
+                from core.winapi import dpapi_protect
+                protected = dpapi_protect(SETTINGS[key])
+                if protected:
+                    config.set('Genel', key, '')
+                    config.set('Genel', key + '_korumali', protected)
         temp = CONFIG_FILE + '.tmp'
         with open(temp, 'w', encoding='utf-8') as f:
             config.write(f)
@@ -280,9 +321,13 @@ def load_settings():
     SETTINGS.clear()
     SETTINGS.update(DEFAULTS)
     SETTINGS.update(coerce_all(raw))
-    if config.has_option('Genel', PROTECTED_KEY):
-        from core.winapi import dpapi_unprotect
-        SETTINGS['api_anahtari'] = dpapi_unprotect(config.get('Genel', PROTECTED_KEY)) or ''
+    for key in HOTKEY_KEYS:  # sonradan eklenen kısayolun tuşu kullanıcının seçtiği bir tuşla çakışmasın
+        if key not in raw and any(SETTINGS[k] == SETTINGS[key] for k in HOTKEY_KEYS if k != key):
+            SETTINGS[key] = ''
+    for key in SECRET_KEYS:
+        if config.has_option('Genel', key + '_korumali'):
+            from core.winapi import dpapi_unprotect
+            SETTINGS[key] = dpapi_unprotect(config.get('Genel', key + '_korumali')) or ''
     load_interface_language(SETTINGS['arayuz_dili'])
     if first_run:
         save_settings()
@@ -295,7 +340,7 @@ def export_settings(file_path):
     """Ayarları JSON dosyasına yazar (API anahtarı yazılmaz)."""
     try:
         with open(file_path, 'w', encoding='utf-8') as f:
-            json.dump({k: v for k, v in SETTINGS.items() if k != 'api_anahtari'}, f, indent=2, ensure_ascii=False)
+            json.dump({k: v for k, v in SETTINGS.items() if k not in SECRET_KEYS}, f, indent=2, ensure_ascii=False)
         return True, None
     except Exception as e:
         return False, str(e)
@@ -309,8 +354,9 @@ def import_settings(file_path):
         if not isinstance(data, dict):
             raise ValueError('JSON')
         valid = coerce_all(data)
-        if not valid.get('api_anahtari'):
-            valid.pop('api_anahtari', None)
+        for key in SECRET_KEYS:
+            if not valid.get(key):
+                valid.pop(key, None)
         SETTINGS.update(valid)
         save_settings()
         load_interface_language(SETTINGS['arayuz_dili'])
@@ -347,10 +393,42 @@ def list_profiles():
 
 def save_profile(name):
     path = _profile_path(name)
+    game = profile_game(name)
+    _write_profile(path, {k: v for k, v in SETTINGS.items() if k not in NOT_IN_PROFILE}, game)
+    return os.path.basename(path)[:-5]
+
+
+def _write_profile(path, values, game):
     os.makedirs(PROFILE_DIR, exist_ok=True)
     with open(path, 'w', encoding='utf-8') as f:
-        json.dump({k: v for k, v in SETTINGS.items() if k not in NOT_IN_PROFILE}, f, indent=2, ensure_ascii=False)
-    return os.path.basename(path)[:-5]
+        json.dump({**values, **({GAME_KEY: game} if game else {})}, f, indent=2, ensure_ascii=False)
+
+
+def _read_profile(name):
+    try:
+        with open(_profile_path(name), 'r', encoding='utf-8') as f:
+            data = json.load(f)
+        return data if isinstance(data, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def profile_game(name):
+    """Profilin bağlı olduğu program ('oyun.exe'); yoksa ''."""
+    return str(_read_profile(name).get(GAME_KEY, '')).lower()
+
+
+def link_profile(name, game):
+    """Bir oyun tek bir profile bağlı olabilir; önceki bağ kaldırılır."""
+    for other in list_profiles():
+        if other == name or (game and profile_game(other) == game):
+            data = _read_profile(other)
+            data.pop(GAME_KEY, None)
+            _write_profile(_profile_path(other), data, game if other == name else '')
+
+
+def profile_games():
+    return {game: name for name in list_profiles() if (game := profile_game(name))}
 
 
 def load_profile(name):

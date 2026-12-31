@@ -14,7 +14,7 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
-from . import imaging
+from . import imaging, rapid
 from .languages import find_tessdata
 from .textutil import clean_text
 
@@ -23,6 +23,8 @@ log = logging.getLogger('sfe.ocr')
 PSM = 6  # tek düzgün metin bloğu: altyazı bölgesi için uygundur
 AUTO_CANDIDATES = ('renk_filtresi', 'renkli', 'otsu', 'adaptif_esik')
 GOOD_ENOUGH = 88  # otomatik modda bu güvene ulaşan ilk aday kabul edilir
+RECHECK = 12      # RapidOCR kullanılırken bu kadar okumada bir, hızlı olan Tesseract yeniden yoklanır
+GIVE_UP = 8       # RapidOCR bu kadar boş okuyunca Tesseract da bir kez denenir
 
 
 class OcrError(Exception):
@@ -137,6 +139,8 @@ class Reader:
         self._engine_key = None
         self._auto_mode = AUTO_CANDIDATES[0]
         self._misses = 0
+        self._use_rapid = False   # son okumada Tesseract yetmedi
+        self._rapid_reads = self._rapid_misses = 0
 
     @property
     def engine_name(self):
@@ -193,26 +197,91 @@ class Reader:
     def read(self, img, s):
         start = time.perf_counter()
         with self._lock:
-            engine = self._get_engine(s)
-            if s['isleme_modu'] != 'otomatik':
-                best = self._read_mode(engine, img, s['isleme_modu'], s)
+            kind, able = s['ocr_motoru'], rapid.available(s['kaynak_dil'])
+            if kind == 'rapid' and able:
+                best = self._read_rapid(img, s)
+            elif kind == 'otomatik' and able and s['isleme_modu'] == 'otomatik':
+                best = self._read_hybrid(img, s)
             else:
-                best = None
-                # Son başarılı aday önce denenir; çoğu karede tek okuma yeterli olur.
-                for mode in self._candidates():
-                    result = self._read_mode(engine, img, mode, s)
-                    if best is None or self._score(result) > self._score(best):
-                        best = result
-                    if result.text and result.confidence >= GOOD_ENOUGH:
-                        break
-                if best.text:
-                    self._auto_mode = best.mode
-                self._misses = 0 if best.text else self._misses + 1
+                best = self._read_tesseract(img, s)
         best.ms = (time.perf_counter() - start) * 1000
         return best
 
+    def _read_tesseract(self, img, s):
+        engine = self._get_engine(s)
+        if s['isleme_modu'] != 'otomatik':
+            return self._read_mode(engine, img, s['isleme_modu'], s)
+        best = None
+        # Son başarılı aday önce denenir; çoğu karede tek okuma yeterli olur.
+        for mode in self._candidates():
+            result = self._read_mode(engine, img, mode, s)
+            if best is None or self._score(result) > self._score(best):
+                best = result
+            if result.text and result.confidence >= GOOD_ENOUGH:
+                break
+        if best.text:
+            self._auto_mode = best.mode
+        self._misses = 0 if best.text else self._misses + 1
+        return best
+
+    def _read_hybrid(self, img, s):
+        """Kolay görüntüde Tesseract (~15 ms), emin olamadığında RapidOCR (~100 ms)."""
+        if self._use_rapid:
+            best = self._read_rapid(img, s)
+            if not best.text:
+                self._rapid_reads = 0
+                self._rapid_misses += 1
+                if self._rapid_misses % GIVE_UP == 0:
+                    best = self._quick(img, s) or best
+                return best
+            self._rapid_misses = 0
+            # Yazı yeni çıktığında ve sonra arada bir: hızlı motor aynı metni okuyorsa ona dönülür
+            if self._rapid_reads % RECHECK == 0:
+                quick = self._quick(img, s)
+                self._use_rapid = not (quick and quick.text == best.text and quick.confidence >= GOOD_ENOUGH)
+            self._rapid_reads += 1
+            return best
+        try:
+            best = self._read_tesseract(img, s)
+        except OcrError as e:
+            if e.kind not in ('yol', 'dil'):
+                raise
+            return self._read_rapid(img, s)  # Tesseract ya da dil verisi olmasa da çalışır
+        if best.text and best.confidence >= GOOD_ENOUGH:
+            return best
+        other = self._read_rapid(img, s)
+        if other.text and (not best.text or other.confidence >= best.confidence):
+            self._use_rapid, self._rapid_reads, self._rapid_misses, self._misses = True, 1, 0, 0
+            return other
+        if not best.text and self._misses > 2:
+            # Yazısız, hareketli sahne: RapidOCR yazı olmadığını Tesseract'tan çok daha çabuk anlar
+            self._use_rapid, self._rapid_reads, self._rapid_misses = True, 0, 0
+        return best
+
+    def _quick(self, img, s):
+        try:
+            return self._read_mode(self._get_engine(s), img, self._auto_mode, s)
+        except OcrError:
+            return None
+
+    def ready_without_tesseract(self, s):
+        return rapid.available(s['kaynak_dil']) and (s['ocr_motoru'] == 'rapid' or (s['ocr_motoru'], s['isleme_modu']) == ('otomatik', 'otomatik'))
+
+    def _read_rapid(self, img, s):
+        raw, confidence = rapid.shared().read(img)
+        result = ReadResult(raw=raw, mode='rapid', confidence=confidence, binary=img)
+        if not raw:
+            return result
+        if confidence < s['ocr_guven_esigi']:
+            result.reason = 'dusuk_guven'
+            return result
+        text = clean_text(raw, s['kaynak_dil'])
+        result.text, result.reason = (text, 'ok') if text else ('', 'filtre')
+        return result
+
     def retry_all_modes(self):
         self._misses = 0
+        self._use_rapid = False
 
     def _candidates(self):
         """Son başarılı aday önce gelir. Ekranda metin yokken her karede yalnızca bir başka aday sırayla denenir."""

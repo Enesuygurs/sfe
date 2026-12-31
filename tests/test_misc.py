@@ -31,7 +31,7 @@ def test_every_used_text_exists():
     source = ''.join(open(p, encoding='utf-8').read() for d in ('', 'ui', 'core') for p in glob.glob(os.path.join(ROOT, d, '*.py')))
     used = set(re.findall(r"get_lang\('([a-z0-9_]+)'[,)]", source)) | set(LABELS.values())
     used |= {p + v for k, p in OPTION_PREFIX.items() for v in cfg.SCHEMA[k].choices}
-    used |= {'translation_error_' + k for k in Translator.COOLDOWN} | {'opt_mode_renkli', 'opt_mode_otsu'}
+    used |= {'translation_error_' + k for k in Translator.COOLDOWN} | {'opt_mode_renkli', 'opt_mode_otsu', 'opt_mode_rapid', 'warn_siyah', 'warn_tam_ekran'}
     used |= {'ocr_reason_' + r for r in ('metin_yok', 'dusuk_guven', 'filtre')} | {'ocr_error_' + k for k in ('yol', 'dil', 'motor', 'bolge')}
     used |= set(re.findall(r"'((?:group|desc|svc|nav)_[a-z_]+)'", source))
     assert used <= set(LANGS['en']), used - set(LANGS['en'])
@@ -137,3 +137,13 @@ def test_dpapi_and_single_instance():
     assert token and 'şifre' not in token and winapi.dpapi_unprotect(token) == 'şifre-123'
     assert winapi.dpapi_unprotect('bozuk') is None
     assert winapi.acquire_single_instance('SFE_test_' + str(os.getpid()))
+
+
+def test_history_channels_do_not_mix():
+    """Ek alanlardan gelen satırlar, asıl altyazının bitiş zamanını ve tamamlanan satırını bozmaz."""
+    h = History()
+    h.add('We ha', 'Bi', start=1)
+    h.add('Quest', 'Görev', start=2, channel=1)
+    h.add('We have to go.', 'Gitmeliyiz.', start=3, replace=True)
+    h.close_last(5, channel=1)
+    assert [(e.source, e.start, e.end) for e in h.entries()] == [('Quest', 2, 5), ('We have to go.', 1, 0.0)]

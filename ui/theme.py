@@ -87,6 +87,10 @@ QLineEdit { background: %(raised)s; border: 0; border-radius: 8px; padding: 0 11
             selection-background-color: %(accent)s; selection-color: %(accent_ink)s; }
 QLineEdit:hover { background: %(hover)s; }
 QLineEdit:focus { background: %(accent_soft)s; }
+QPlainTextEdit { background: %(raised)s; border: 0; border-radius: 8px; padding: 6px 7px; color: %(text)s;
+    selection-background-color: %(accent)s; selection-color: %(accent_ink)s; }
+QPlainTextEdit:hover { background: %(hover)s; }
+QPlainTextEdit:focus { background: %(accent_soft)s; }
 QLineEdit[bare="true"], QLineEdit[bare="true"]:focus { background: transparent; border: 0; padding: 0; }
 
 QComboBox { combobox-popup: 0; background: %(raised)s; border: 0; border-radius: 8px; padding: 0 31px 0 13px; min-height: 34px; }

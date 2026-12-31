@@ -25,6 +25,9 @@ class FakePipeline:
     def set_paused(self, paused):
         self.paused = paused
 
+    def submit_text(self, text):
+        pass
+
     def hold(self, on):
         pass
 
@@ -47,8 +50,8 @@ def gui(config_dir, monkeypatch):
     from core import imaging
     monkeypatch.setattr(imaging, 'grab', lambda region: np.zeros((region['height'], region['width'], 4), np.uint8))
     QApplication.instance() or QApplication([])
-    translator = SimpleNamespace(reset=lambda: None, cache=SimpleNamespace(configure=lambda *a: None, clear=lambda: None))
-    reader = SimpleNamespace(signature=lambda *a: None, read=lambda *a: None)
+    translator = SimpleNamespace(service=lambda *a: None, reset=lambda: None, cache=SimpleNamespace(configure=lambda *a: None, clear=lambda: None))
+    reader = SimpleNamespace(ready_without_tesseract=lambda s: False, signature=lambda *a: None, read=lambda *a: None)
     g = GuiManager(FakePipeline(), reader, translator, History(), FakeHotkeys())
     yield g
     g._save.stop()
@@ -107,12 +110,12 @@ def test_consecutive_hotkey_captures_keep_hotkeys_off(gui):
     gui.suspend_hotkeys(False)
     first.start()
     assert not gui.hotkeys.active
-    first._stop('f7')
+    first._stop('f6')
     first._release()
     second.start()
     gui.flush()
     QTest.qWait(400)
-    assert not gui.hotkeys.active and SETTINGS['alan_sec'] == 'f7'
+    assert not gui.hotkeys.active and SETTINGS['alan_sec'] == 'f6'
     second._stop('f9')  # başka işlevde kullanılıyor
     second._release()
     QTest.qWait(400)
@@ -181,3 +184,70 @@ def test_history_search(gui):
     assert [e.source for e in page.model.rows] == ['Third', 'Second line', 'First line']
     page.query.setText('line')
     assert len(page.model.rows) == 2
+
+
+def test_extra_area_has_its_own_overlay(gui):
+    gui.change({'left': 0, 'top': 500, 'width': 400, 'height': 60, 'ek_alanlar': '0,100,300,50;0,300,300,50'})
+    gui.flush()
+    try:
+        assert len(gui.areas) == 2
+        gui.handle({'type': 'ceviri', 'area': 2, 'text': 'Görev', 'source': 'Quest', 'replace': False})
+        assert gui.areas[1].overlay.texts == ['Görev'] and gui.overlay.texts == [] and gui.areas[0].overlay.texts == []
+        gui.handle({'type': 'durum', 'area': 1, 'paused': True})  # ek alanın durumu asıl düğmeyi etkilemez
+    finally:
+        gui.change({'ek_alanlar': ''})
+        gui.flush()
+    assert gui.areas == []
+
+
+def test_spot_translation(gui, monkeypatch):
+    from core.ocr import ReadResult
+    from core.translate import Translation, TranslationError
+    from ui.quick import QuickCard
+    gui.reader.read = lambda img, s: ReadResult(text='A letter')
+    gui.reader.retry_all_modes = lambda: None
+    gui.translator.translate = lambda text, s, context=None: Translation('Bir mektup', 'x')
+    assert gui._read_spot(None, dict(SETTINGS, kaynak_dil='eng', hedef_dil='TR')) == ('Bir mektup', 'A letter')
+    region = {'left': 10, 'top': 10, 'width': 200, 'height': 40}
+    gui._quick = card = QuickCard(region, QApplication.primaryScreen())
+    gui._spot_ready(card, ('Bir mektup', 'A letter'))
+    assert card.text.text() == 'Bir mektup' and gui.history.entries()[-1].source == 'A letter'
+    gui._spot_ready(card, TranslationError('ag'))
+    assert card.text.text() == cfg.get_lang('translation_error_ag')
+    card.close()
+
+
+def test_word_lookup_and_saving(gui):
+    from core.translate import Translation
+    from ui.home import word_links
+    from urllib.parse import unquote
+    import re
+    text = "Don't touch <that>, John!"
+    links = word_links(text)
+    assert [unquote(x) for x in re.findall(r'href="([^"]*)"', links)] == ["Don't", 'touch', 'that', 'John'] and '<that>' not in links
+    gui.translator.translate = lambda word, s, context=None: Translation('dokunmak' if context == text else '?', 'x')
+    event = {'type': 'ceviri', 'text': 'Ona dokunma John!', 'source': text, 'replace': False}
+    gui.look_up('touch', event)
+    end = time.monotonic() + 3
+    while gui._quick.text.text() != 'dokunmak' and time.monotonic() < end:
+        QTest.qWait(20)
+    gui._quick.save.click()
+    word = gui.words.entries()[-1]
+    assert (word.source, word.translation, word.sentence, word.meaning) == ('touch', 'dokunmak', text, 'Ona dokunma John!')
+    page = gui.window.pages['words']
+    page.reload(force=True)
+    assert len(page.model.rows) == 1 and not page.clear_button.isEnabled()
+
+
+def test_listening_needs_no_area(gui, monkeypatch):
+    started = []
+    monkeypatch.setattr(gui.listener, 'start', lambda *a: started.append(a))
+    gui.change({'width': 0, 'sesten_cevir': True})
+    gui.flush()
+    assert gui.can_run()
+    gui.toggle_pause()
+    gui.handle({'type': 'durum', 'paused': False})
+    assert not started and gui.window.pages['home'].problem()[0] == cfg.get_lang('listen_missing')
+    monkeypatch.setattr('core.listen.installed', lambda *a: True)
+    gui.update_listener()
+    assert started == [('base', 'eng')]

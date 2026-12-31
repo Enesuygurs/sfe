@@ -6,7 +6,7 @@ import cv2
 import numpy as np
 from PySide6.QtCore import QObject, QPointF, QRectF, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QFontDatabase, QImage, QLinearGradient, QPainter, QPainterPath, QPixmap, QPolygonF
-from PySide6.QtWidgets import QAbstractButton, QFileDialog, QHBoxLayout, QLineEdit, QSizePolicy, QWidget
+from PySide6.QtWidgets import QAbstractButton, QFileDialog, QHBoxLayout, QLineEdit, QMenu, QSizePolicy, QWidget
 
 import config_manager as cfg
 from config_manager import SETTINGS, get_lang
@@ -14,10 +14,11 @@ from core import imaging
 from core.languages import SOURCE_LANGUAGES, download_language, installed_languages
 from core.ocr import OcrError
 from core.translate import DeepLService, GoogleService, LibreTranslateService, TranslationError
-from .form import SERVICE_NAMES, Page, TextField, label_text
+from core.winapi import autostart_enabled, open_programs, set_autostart
+from .form import SERVICE_NAMES, Page, TextArea, TextField, label_text
 from .overlay import Artwork
 from .theme import C, font
-from .widgets import (Card, Confirm, KeyField, RangeSlider, Row, Segments, box, button, label, row_layout)
+from .widgets import (Card, Confirm, KeyField, RangeSlider, Row, Segments, Switch, box, button, label, row_layout)
 
 
 class Worker(QObject):
@@ -45,6 +46,13 @@ def source_options(missing_mark=True):
     missing = get_lang('settings_language_missing')
     return {name if code in installed or not missing_mark else f'{name}  ·  {missing}': code
             for code, (name, _, _) in SOURCE_LANGUAGES.items()}
+
+
+def popup_menu(parent):
+    menu = QMenu(parent)
+    menu.setWindowFlags(menu.windowFlags() | Qt.WindowType.FramelessWindowHint | Qt.WindowType.NoDropShadowWindowHint)
+    menu.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
+    return menu
 
 
 def to_pixmap(image):
@@ -159,7 +167,8 @@ class TranslationPage(Page):
 
         card = self.section('group_service')
         self.services = {}
-        for name, hint in (('deepl', 'svc_deepl_desc'), ('google', 'svc_google_desc'), ('libretranslate', 'svc_libre_desc')):
+        for name, hint in (('deepl', 'svc_deepl_desc'), ('google', 'svc_google_desc'), ('libretranslate', 'svc_libre_desc'),
+                           ('llm', 'svc_llm_desc')):
             row = self.services[name] = card.add(ServiceRow(SERVICE_NAMES[name], get_lang(hint)))
             row.clicked.connect(lambda _=False, n=name: (self.app.change({'ceviri_servis': n}), self._show_service()))
         self.fields['ceviri_servis'] = lambda _v: self._show_service()
@@ -169,9 +178,19 @@ class TranslationPage(Page):
         eye.setToolTip(get_lang('settings_show_key'))
         self.key = key
         libre = TextField(SETTINGS['libretranslate_adresi'], 280)
-        self.rows = {'deepl': [self.field('api_anahtari', key, extra=eye), self.switch('anahtari_koru', 'desc_protect_key'),
-                               self.number('baglam_satir_sayisi', zero=True, hint='desc_context'), self.segments('deepl_uslup')],
-                     'libretranslate': [self.field('libretranslate_adresi', libre)], 'google': []}
+        choose = button(get_lang('llm_list'), lambda: self._list_models(choose))
+        llm_key = TextField(SETTINGS['llm_anahtari'], 280, password=True)
+        deepl_row = self.field('api_anahtari', key, extra=eye)
+        llm = [self.field('llm_adresi', TextField(SETTINGS['llm_adresi'], 280)),
+               self.field('llm_modeli', TextField(SETTINGS['llm_modeli'], 280), extra=choose),
+               self.field('llm_anahtari', llm_key, 'desc_llm_key'),
+               self.field('llm_notu', TextArea(SETTINGS['llm_notu']), 'desc_llm_notes', below=True)]
+        shared = [self.number('baglam_satir_sayisi', zero=True, hint='desc_context'), self.segments('deepl_uslup')]
+        self.rows = {'deepl': [deepl_row, *shared],
+                     'libretranslate': [self.field('libretranslate_adresi', libre)], 'google': [], 'llm': llm + shared}
+        protect = self.switch('anahtari_koru', 'desc_protect_key')
+        self.rows['deepl'].append(protect)
+        self.rows['llm'].append(protect)
         self.test_row = Row('', button(get_lang('settings_test_service'), self.test))
         self.test_row.title.setText(get_lang('service_check'))
         card.add(self.test_row)
@@ -187,9 +206,8 @@ class TranslationPage(Page):
     def _show_service(self):
         current = SETTINGS['ceviri_servis']
         self.services[current].setChecked(True)
-        for name, rows in self.rows.items():
-            for row in rows:
-                row.set_shown(name == current)
+        for row in {row for rows in self.rows.values() for row in rows}:
+            row.set_shown(row in self.rows[current])
         self._status('')
 
     def _status(self, text, tone='muted'):
@@ -198,6 +216,21 @@ class TranslationPage(Page):
         hint.setProperty('tone', tone)
         hint.style().polish(hint)
         hint.setVisible(bool(text))
+
+    def _list_models(self, anchor):
+        settings = dict(SETTINGS)
+
+        def done(result):
+            menu = popup_menu(self)
+            if isinstance(result, Exception) or not result:
+                kind = getattr(result, 'kind', '')
+                text = get_lang('translation_error_' + kind) if kind else get_lang('llm_none')
+                menu.addAction(text).setEnabled(False)
+            else:
+                for name in result:
+                    menu.addAction(name, lambda n=name: (self.app.change({'llm_modeli': n}), self.fields['llm_modeli'](n)))
+            menu.exec(anchor.mapToGlobal(anchor.rect().bottomLeft()))
+        Worker(self, lambda: self.app.translator.service('llm', settings).models(), done)
 
     def _toggle_key(self, field):
         hidden = field.echoMode() == QLineEdit.EchoMode.Password
@@ -323,6 +356,10 @@ class ReadingPage(Page):
         self.invert_level_row = self.slider('otomatik_ters_cevirme_esigi')
         self.segments('ocr_buyutme', {get_lang('opt_scale_otomatik'): 'otomatik', '1×': '1', '2×': '2', '3×': '3'}, 'desc_scale')
 
+        self.section('group_areas')
+        self.fields['ek_alanlar'] = lambda _v: self._list_areas()
+        self._list_areas()
+
         self.section('group_scan')
         self.number('kontrol_araligi', 0.05, get_lang('unit_s'), hint='desc_interval')
         self.number('yazim_bekleme', 0.1, get_lang('unit_s'), zero=True, hint='desc_typing')
@@ -333,8 +370,26 @@ class ReadingPage(Page):
         self.section('group_advanced')
         self.slider('ocr_guven_esigi', unit='%', hint='desc_confidence')
         self.switch('degismeyen_kareyi_atla', 'desc_skip')
-        self.select('ocr_motoru', width=290)
+        self.select('ocr_motoru', hint='desc_engine', width=290)
+        self.segments('yakalama', hint='desc_capture')
         self._mode_changed()
+
+    def _list_areas(self):
+        card = self._areas_card = getattr(self, '_areas_card', self.card)
+        while card.column.count():
+            card.column.takeAt(0).widget().deleteLater()
+        regions = cfg.extra_regions()
+
+        def remove(i):
+            self.app.change({'ek_alanlar': cfg.pack_regions(regions[:i] + regions[i + 1:])})
+            self._list_areas()
+        for i, r in enumerate(regions):
+            drop = button('', lambda i=i: remove(i), 'ghost', 'trash')
+            drop.setToolTip(get_lang('profiles_delete'))
+            card.add(Row(get_lang('area_name', n=i + 2), drop, f"{r['width']} × {r['height']}"))
+        add = button(get_lang('area_add'), self.app.add_area, name='plus')
+        add.setEnabled(len(regions) < cfg.MAX_EXTRA)
+        card.add(Row(get_lang('settings_extra_areas'), add, get_lang('desc_extra_areas')))
 
     def _ranges(self):
         grid = row_layout(vertical=True, spacing=6)
@@ -608,15 +663,17 @@ class CorrectionsPage(Page):
 
     def build(self):
         self.key = 'kaynak_duzeltmeleri'
-        choices = {label_text(k): k for k in ('kaynak_duzeltmeleri', 'ceviri_duzeltmeleri')}
+        choices = {label_text(k): k for k in ('kaynak_duzeltmeleri', 'sozluk', 'ceviri_duzeltmeleri')}
         self.which = Segments(choices, self.key)
         self.which.changed.connect(self._switch)
         self.column.addWidget(self.which, 0, Qt.AlignmentFlag.AlignLeft)
-        self.column.addWidget(label(get_lang('corrections_hint'), 'muted', 13, wrap=True))
+        self.hint = label('', 'muted', 13, wrap=True)
+        self.column.addWidget(self.hint)
         self.holder = row_layout(vertical=True)
         self.column.addLayout(self.holder)
-        self.column.addWidget(button(get_lang('corr_add'), lambda: self._add('', '', True), name='plus'), 0,
-                              Qt.AlignmentFlag.AlignLeft)
+        self.column.addWidget(box(button(get_lang('corr_add'), lambda: self._add('', '', True), name='plus'), None,
+                                  button(get_lang('settings_button_import'), self._import, 'ghost', 'import'),
+                                  button(get_lang('settings_button_export'), self._export, 'ghost', 'export')))
         self.fields = {k: lambda _v: None for k in choices.values()}
         self._load()
 
@@ -624,7 +681,37 @@ class CorrectionsPage(Page):
         self.key = key
         self._load()
 
+    def _export(self):
+        path, _ = QFileDialog.getSaveFileName(self, label_text(self.key), self.key + '.txt', 'TXT (*.txt)')
+        if path:
+            try:
+                with open(path, 'w', encoding='utf-8') as f:
+                    f.write(SETTINGS[self.key] + '\n')
+            except OSError as e:
+                self.app.toast(str(e))
+
+    def _import(self):
+        path, _ = QFileDialog.getOpenFileName(self, label_text(self.key), '', 'TXT (*.txt)')
+        if path:
+            self.import_rules(path)
+
+    def import_rules(self, path):
+        """Dosyadaki kurallar eklenir; aynı metin için var olan kural korunur."""
+        try:
+            with open(path, encoding='utf-8-sig') as f:
+                lines = [line.strip() for line in f.read(1_000_000).splitlines()]
+        except (OSError, UnicodeDecodeError) as e:
+            self.app.toast(str(e))
+            return
+        have = {line.split('=>')[0].strip() for line in SETTINGS[self.key].splitlines()}
+        new = [x for x in lines if '=>' in x and x[0] != '#' and x.split('=>')[0].strip() not in have | {''}]
+        if new:
+            self.app.change({self.key: '\n'.join([*SETTINGS[self.key].splitlines(), *new])})
+            self._load()
+        self.app.toast(get_lang('rules_imported', count=len(new)))
+
     def _load(self):
+        self.hint.setText(get_lang('terms_hint' if self.key == 'sozluk' else 'corrections_hint'))
         while self.holder.count():
             self.holder.takeAt(0).widget().deleteLater()
         self.rules, self.comments = [], []
@@ -694,6 +781,8 @@ class ProfilesPage(Page):
         self.column.addLayout(line)
         self.holder = row_layout(vertical=True)
         self.column.addLayout(self.holder)
+        self.section('group_behavior')
+        self.switch('otomatik_profil', 'desc_auto_profile')
         self._list()
 
     def _list(self):
@@ -702,14 +791,37 @@ class ProfilesPage(Page):
         card = Card()
         names = cfg.list_profiles()
         for name in names:
-            card.add(Row(name, box(button(get_lang('profiles_load'), lambda n=name: self.app.load_profile(n)),
+            game = cfg.profile_game(name)
+            link = button(get_lang('profile_link'), kind='ghost')
+            link.clicked.connect(lambda _=False, n=name, b=link: self._link(n, b))
+            card.add(Row(name, box(link, button(get_lang('profiles_load'), lambda n=name: self.app.load_profile(n)),
                                    button(get_lang('profiles_update'), lambda n=name: self._save(n), 'ghost'),
-                                   button('', lambda n=name: self._delete(n), 'ghost', 'trash'))))
+                                   button('', lambda n=name: self._delete(n), 'ghost', 'trash')),
+                         get_lang('profile_linked', game=game) if game else ''))
         if not names:
             empty = label(get_lang('profiles_empty'), 'faint', 13)
             empty.setContentsMargins(18, 18, 18, 18)
             card.column.addWidget(empty)
         self.holder.addWidget(card)
+
+    def _link(self, name, anchor):
+        """Açık programlar listelenir; seçilen program öne gelince profil kendiliğinden yüklenir."""
+        programs, current = open_programs(), cfg.profile_game(name)
+        menu = popup_menu(self)
+        for exe, title in sorted(programs.items(), key=lambda x: x[1].casefold()):
+            action = menu.addAction(f'{title[:48]}   ({exe})', lambda e=exe: self._linked(name, e))
+            action.setCheckable(True)
+            action.setChecked(exe == current)
+        if not programs:
+            menu.addAction(get_lang('profile_no_programs')).setEnabled(False)
+        if current:
+            menu.addSeparator()
+            menu.addAction(get_lang('profile_unlink'), lambda: self._linked(name, ''))
+        menu.exec(anchor.mapToGlobal(anchor.rect().bottomLeft()))
+
+    def _linked(self, name, game):
+        cfg.link_profile(name, game)
+        self._list()
 
     def _create(self):
         name = self.name.text().strip()
@@ -755,6 +867,11 @@ class GeneralPage(Page):
         self.segments('tema')
         self.switch('baslangicta_baslat')
         self.switch('tepside_baslat', 'desc_start_in_tray')
+        self.autostart = Switch(autostart_enabled())
+        self.autostart.setAccessibleName(get_lang('settings_autostart'))
+        self.autostart.clicked.connect(self._autostart)
+        self.card.add(Row(get_lang('settings_autostart'), self.autostart, get_lang('desc_autostart')))
+        self.switch('guncelleme_denetle', 'desc_update_check')
 
         self.section('setup_step_reading')
         path = TextField(SETTINGS['tesseract_yolu'], 330)
@@ -785,6 +902,16 @@ class GeneralPage(Page):
     def refresh(self):
         super().refresh()
         self.changed(('tesseract_yolu',))
+
+    def shown(self):
+        self.autostart.setChecked(autostart_enabled())
+
+    def _autostart(self, on):
+        try:
+            set_autostart(on)
+        except OSError as e:
+            self.autostart.setChecked(not on)
+            self.app.toast(str(e))
 
     def _browse(self, field):
         path, _ = QFileDialog.getOpenFileName(self, 'tesseract.exe', field.text(), 'tesseract.exe (*.exe)')

@@ -12,7 +12,7 @@ from PySide6.QtCore import QPointF, QRect, QRectF, Qt, QTimer, QVariantAnimation
 from PySide6.QtGui import QColor, QFont, QFontMetricsF, QGuiApplication, QPainter, QPainterPath, QPen, QTextLayout, QTextOption
 from PySide6.QtWidgets import QWidget
 
-from config_manager import SETTINGS, save_settings
+from config_manager import SETTINGS, extra_regions, save_settings
 from core.imaging import region_valid
 from core.winapi import exclude_from_capture, set_overlay_style
 
@@ -223,7 +223,8 @@ class RegionIndicator:
     """Taranan bölgeyi gösterir. Gölge yakalamaya girmez; köşeler zaten bölgenin dışına çizilir."""
     MARGIN = 7
 
-    def __init__(self):
+    def __init__(self, settings=SETTINGS):
+        self.s = settings
         self.active = False
         self.shade = _Surface(lambda p, w: p.fillRect(w.rect(), QColor('#000000')), glass=False)
         self.frame = _Surface(self._draw_frame, glass=True)
@@ -246,7 +247,7 @@ class RegionIndicator:
         self.frame.hide()
 
     def refresh(self):
-        s, style = SETTINGS, SETTINGS['bolge_gostergesi']
+        s, style = self.s, self.s['bolge_gostergesi']
         self.hide()
         if not self.active or style == 'yok' or not region_valid(s):
             return
@@ -261,7 +262,8 @@ class RegionIndicator:
 
 
 class TranslationOverlay:
-    def __init__(self):
+    def __init__(self, settings=SETTINGS):
+        self.s = settings
         self.items = []       # en yenisi başta: {text, source, death}
         self.hidden = False   # kullanıcı kısayolla gizledi
         self.glass = _Surface(self._paint, True, self._mouse)
@@ -290,7 +292,7 @@ class TranslationOverlay:
         self.redraw()
 
     def add(self, text, source='', replace=False, life=None):
-        death = time.monotonic() + (life or SETTINGS['ceviri_omru'])
+        death = time.monotonic() + (life or self.s['ceviri_omru'])
         if self.items and self.items[0]['text'] == text:
             self.items[0]['death'] = death
             return
@@ -304,8 +306,8 @@ class TranslationOverlay:
 
     def keep_alive(self):
         """Kaynak metin hâlâ ekrandaysa çevirisi de ekranda kalır."""
-        if self.items and SETTINGS['kaynak_ekrandayken_goster']:
-            limit = time.monotonic() + ALIVE_GRACE + SETTINGS['kontrol_araligi']
+        if self.items and self.s['kaynak_ekrandayken_goster']:
+            limit = time.monotonic() + ALIVE_GRACE + self.s['kontrol_araligi']
             self.items[0]['death'] = max(self.items[0]['death'], limit)
 
     def clear(self):
@@ -336,11 +338,11 @@ class TranslationOverlay:
             p.setOpacity(self._fade.currentValue() if self._fade.state() == QVariantAnimation.State.Running else 1.0)
             self._art.draw(p)
         else:
-            p.fillRect(window.rect(), QColor(SETTINGS['arka_plan_rengi']))
+            p.fillRect(window.rect(), QColor(self.s['arka_plan_rengi']))
             self._art.draw(p, solid=True)
 
     def redraw(self):
-        s = SETTINGS
+        s = self.s
         if not self.items or self.hidden:
             self.glass.hide()
             self.solid.hide()
@@ -357,7 +359,7 @@ class TranslationOverlay:
         w, h = math.ceil(art.width * ratio), math.ceil(art.height * ratio)
         x, y = place((w, h), s, monitor)
         # Bölgeye değiyorsa program kendi çevirisini okumasın: yakalama dışında kalabilen düz pencereye geçilir.
-        window = self.solid if intersects(x, y, w, h, s) else self.glass
+        window = self.solid if any(intersects(x, y, w, h, r) for r in (SETTINGS, *extra_regions())) else self.glass
         if window is self.solid:
             if not window.excluded:
                 log.warning('Katman yakalama dışına alınamadı; bölgenin dışında bir konum seçin')
@@ -371,7 +373,7 @@ class TranslationOverlay:
     # --- Sürükleme (yalnızca serbest konumda, dikey) ---
 
     def _mouse(self, kind, event):
-        if SETTINGS['konum_modu'] != 'serbest':
+        if self.s['konum_modu'] != 'serbest':
             return
         y = event.globalPosition().y()
         if kind == 'press':

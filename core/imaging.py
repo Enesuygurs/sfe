@@ -1,26 +1,8 @@
-"""Ekran yakalama ve OCR öncesi görüntü işleme."""
-import threading
-
+"""OCR öncesi görüntü işleme."""
 import cv2
-import mss
 import numpy as np
 
-_local = threading.local()
-
-
-def grab(region):
-    """Bölgeyi BGRA dizi olarak yakalar. mss nesnesi iş parçacığı başına bir kez açılır."""
-    sct = getattr(_local, 'sct', None)
-    if sct is None:
-        factory = getattr(mss, 'MSS', None) or mss.mss  # mss 10.2 öncesi yalnızca mss.mss içerir
-        sct = _local.sct = factory()
-    try:
-        return np.array(sct.grab(region))
-    except Exception:
-        # Ekran çözünürlüğü değişince ya da kilit ekranından dönünce eski tutamaç geçersiz kalabilir.
-        _local.sct = None
-        raise
-
+from .capture import grab  # noqa: F401 (yakalama buradan da çağrılır)
 
 def region_of(settings):
     return {k: settings[k] for k in ('top', 'left', 'width', 'height')}

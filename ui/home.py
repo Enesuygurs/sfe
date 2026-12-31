@@ -1,6 +1,9 @@
 """Panel: okunan alan, son çeviri, diller ve çalışma durumu tek bakışta."""
+import html
 import os
+import re
 import time
+from urllib.parse import quote, unquote
 
 from PySide6.QtCore import QRectF, Qt, QTimer
 from PySide6.QtGui import QColor, QFontMetrics, QPainter
@@ -8,7 +11,7 @@ from PySide6.QtWidgets import QSizePolicy, QWidget
 
 import config_manager as cfg
 from config_manager import SETTINGS, get_lang
-from core import imaging
+from core import imaging, listen, rapid
 from .form import SERVICE_NAMES, Page
 from .icons import icon, pixmap
 from .pages import Stage, source_options, to_pixmap
@@ -46,6 +49,13 @@ def paint_pair(p, area, entry):
         p.drawText(QRectF(left, area.top() + y, width, 21), Qt.AlignmentFlag.AlignVCenter, text)
 
 
+def word_links(text):
+    """Her kelimeyi bağlantı yapar; görünüşü düz metinle aynı kalır."""
+    parts = re.split(r"(\w+(?:['’-]\w+)*)", text)
+    return ''.join(f'<a href="{quote(p)}" style="color:{C.muted};text-decoration:none">{html.escape(p)}</a>' if i % 2 else html.escape(p)
+                   for i, p in enumerate(parts))
+
+
 class HomePage(Page):
     title = 'nav_home'
 
@@ -60,17 +70,21 @@ class HomePage(Page):
         self.stage = Stage(150)
         self.state = label('', 'muted', 13, 600)
         self.source = label('', 'muted', 14, wrap=True)
+        self.source.setTextFormat(Qt.TextFormat.RichText)  # kelimeler tıklanabilir; metin word_links'te kaçışlanır
+        self.source.linkActivated.connect(self._word_clicked)
         self.translation = label('', px=23, weight=600, wrap=True, display=True)
         self.translation.setMinimumHeight(34)
         self.toggle = button(' ', self.app.toggle_pause, 'primary', 'play')
         self.toggle.setMinimumWidth(130)
         self.keycap = KeyCaps()
         self.area_button = button(get_lang('home_change_area'), self.app.select_area, name='area')
+        self.find_button = button(get_lang('find_area'), self.app.find_area, 'ghost', 'search')
+        self.find_button.setVisible(rapid.installed())
         self.stats = label('', 'muted', 12)
-        actions = row_layout(self.toggle, self.keycap, self.area_button, None, self.stats, spacing=10)
+        actions = row_layout(self.toggle, self.keycap, self.area_button, self.find_button, None, spacing=10)
         layout = row_layout(self.stage, vertical=True, spacing=0, margins=(12, 12, 12, 16))
         layout.addSpacing(16)
-        layout.addLayout(row_layout(self.state, self.source, self.translation, vertical=True, spacing=5, margins=(8, 0, 8, 0)))
+        layout.addLayout(row_layout(row_layout(self.state, None, self.stats), self.source, self.translation, vertical=True, spacing=5, margins=(8, 0, 8, 0)))
         layout.addSpacing(18)
         layout.addLayout(row_layout(actions, margins=(8, 0, 8, 0)))
         body.setLayout(layout)
@@ -90,6 +104,10 @@ class HomePage(Page):
             control.setToolTip(get_lang(key))
         line.setLayout(row_layout(self.source_select, arrow, target, None, service, spacing=12, margins=(16, 12, 14, 12)))
         languages.add(line)
+        self.quota = label('', 'muted', 12)
+        self.quota.setContentsMargins(18, 0, 18, 12)
+        self.quota.hide()
+        languages.column.addWidget(self.quota)
         self.column.addWidget(languages)
 
         self.column.addSpacing(12)
@@ -103,16 +121,19 @@ class HomePage(Page):
 
     def problem(self):
         """Çeviriyi engelleyen ilk eksik: (metin, düğme, işlev) ya da None."""
-        if not os.path.isfile(SETTINGS['tesseract_yolu']):
+        if SETTINGS['sesten_cevir'] and not listen.installed(SETTINGS['konusma_modeli'], cfg.DATA_DIR):
+            return get_lang('listen_missing'), get_lang('error_fix'), lambda: self.app.show_page('sound')
+        ready = SETTINGS['sesten_cevir'] or self.app.reader.ready_without_tesseract(SETTINGS)
+        if not ready and not os.path.isfile(SETTINGS['tesseract_yolu']):
             return get_lang('ocr_error_yol'), get_lang('error_fix'), lambda: self.app.show_page('general')
-        if SETTINGS['kaynak_dil'] not in self.app.installed_languages():
+        if not ready and SETTINGS['kaynak_dil'] not in self.app.installed_languages():
             return get_lang('ocr_error_dil'), get_lang('error_fix'), lambda: self.app.show_page('translation')
         if SETTINGS['ceviri_servis'] == 'deepl' and not SETTINGS['api_anahtari']:
             return get_lang('translation_error_anahtar'), get_lang('error_fix'), lambda: self.app.show_page('translation')
-        return None
+        return self.app.notice
 
     def update_state(self):
-        paused, region = self.app.pipeline.paused, imaging.region_valid(SETTINGS)
+        paused, region = self.app.pipeline.paused, self.app.can_run()
         problem = self.problem()
         if self.banner:
             self.banner.deleteLater()
@@ -130,20 +151,33 @@ class HomePage(Page):
         self.keycap.set(SETTINGS['durdur_devam_et' if region else 'alan_sec'])
         if paused:
             self.app.last_event = None
+        self.show_quota()
         self._show_texts()
         self._tick()
 
+    def show_quota(self):
+        usage = self.app.quota if SETTINGS['ceviri_servis'] == 'deepl' and SETTINGS['api_anahtari'] else None
+        self.quota.setVisible(bool(usage))
+        if usage:
+            used, limit = usage
+            self.quota.setText(get_lang('quota_line', used=f'{used:,}'.replace(',', ' '), limit=f'{limit:,}'.replace(',', ' '),
+                                        percent=round(100 * used / limit)))
+
     def _show_texts(self):
-        paused, region = self.app.pipeline.paused, imaging.region_valid(SETTINGS)
+        paused, region = self.app.pipeline.paused, self.app.can_run()
         last = self.app.last_event
         self.state.setText(get_lang('home_paused' if paused else 'home_running') if region else get_lang('home_no_region'))
         self.state.setProperty('tone', 'muted' if paused else 'accent')
         self.state.style().polish(self.state)
-        self.source.setText(last['source'] if last else '')
+        self.source.setText(word_links(last['source']) if last else '')
         self.source.setVisible(bool(last))
         self.translation.setText(last['text'] if last else
-                                 get_lang('home_no_region_desc' if not region else 'home_ready' if paused else 'home_waiting'))
+                                 get_lang('home_no_region_desc' if not region else 'home_ready' if paused else 'home_listening' if SETTINGS['sesten_cevir'] else 'home_waiting'))
         self.translation.setFont(font(23, 600, True) if last else font(16, 400))
+
+    def _word_clicked(self, link):
+        if self.app.last_event:
+            self.app.look_up(unquote(link), self.app.last_event)
 
     def on_translation(self, event):
         self.app.last_event = event
@@ -162,6 +196,7 @@ class HomePage(Page):
         self.source_select.set_options(source_options(), SETTINGS['kaynak_dil'])
         self._timer.start()
         self.update_state()
+        self.app.refresh_quota()
 
     def left(self):
         self._timer.stop()

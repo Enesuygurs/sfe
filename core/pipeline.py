@@ -2,7 +2,7 @@
 
 Tarama: yakala -> kare değişmediyse OCR'ı atla -> oku -> tekrar mı? -> çeviriye ver.
 Çeviri ayrı iş parçacığındadır; yavaş bir yanıt taramayı durdurmaz. Arayüze `emit(olay)` ile haber verilir:
-  ceviri(text, source, replace[, ms, cached]) | canli | hata(kind) | durum(paused) | ocr_hatasi(kind)
+  ceviri(text, source, replace[, ms, cached]) | canli | hata(kind) | durum(paused) | ocr_hatasi(kind) | uyari(kind)
 """
 import logging
 import threading
@@ -10,7 +10,7 @@ import time
 from collections import deque
 from dataclasses import dataclass
 
-from . import imaging
+from . import capture, imaging
 from .ocr import OcrError
 from .textutil import (apply_rules, is_growing, is_same, long_enough, looks_complete, parse_rules)
 from .languages import same_language
@@ -20,6 +20,7 @@ log = logging.getLogger('sfe.akis')
 
 BLANK_SCANS = 2        # bu kadar boş taramadan sonra altyazı ekrandan kalkmış sayılır
 CHECK_GAP = 0.1        # harf harf yazılan metinde iki kontrol arası
+BLACK_SCANS = 20       # bu kadar tarama boyunca bölge simsiyahsa ekranın yakalanıp yakalanmadığına bakılır
 MAX_PENDING = 2        # hizmet yavaşsa en eski bekleyen satır bırakılır
 RETRY_DELAYS = (1, 3, 6)
 RETRYABLE = ('ag', 'hiz', 'servis')
@@ -36,12 +37,13 @@ class Job:
 
 
 class Pipeline:
-    def __init__(self, settings, reader, translator, history, emit, grab=imaging.grab):
+    def __init__(self, settings, reader, translator, history, emit, grab=imaging.grab, channel=0):
         self.settings = settings
         self.reader = reader
         self.translator = translator
         self.history = history
         self.emit = emit
+        self.channel = channel
         self._grab = grab
         self.paused = True
         self._wake = threading.Event()
@@ -110,6 +112,7 @@ class Pipeline:
         self._signature = None
         self._last_result = None
         self._blank = 0
+        self._black = 0
 
     def _scan_loop(self):
         while not self._stop.is_set():
@@ -124,7 +127,9 @@ class Pipeline:
                 if once:
                     self._once.clear()
                     self._reset_requested = True
-                if not imaging.region_valid(self.settings):
+                if self.settings['sesten_cevir'] and not once and not self.channel:
+                    delay = 1.0  # metin sesten geliyor
+                elif not imaging.region_valid(self.settings):
                     delay = 1.0
                     if once:
                         self.emit({'type': 'ocr_hatasi', 'kind': 'bolge'})
@@ -156,6 +161,7 @@ class Pipeline:
         generation = self._generation
         self.stats['tarama'] += 1
         img = self._grab(region)
+        self._check_black(img, region)
         signature = self.reader.signature(img, s)
         if s['degismeyen_kareyi_atla'] and self._last_result and imaging.looks_unchanged(self._signature, signature):
             self.stats['atlanan'] += 1
@@ -178,6 +184,13 @@ class Pipeline:
         self.last_text = text
         self._submit(Job(text, replace, generation, time.time()))
 
+    def _check_black(self, img, region):
+        """Oyun yakalanamıyorsa program sessizce beklemesin; bir kez haber verilir."""
+        self._black = self._black + 1 if capture.is_black(img) else 0
+        if self._black == BLACK_SCANS and capture.screen_is_black(region):
+            log.warning('Ekran görüntüsü siyah geliyor')
+            self.emit({'type': 'uyari', 'kind': 'siyah'})
+
     def _is_repeat(self, text):
         s = self.settings
         if is_growing(text, self.last_text) and s['akilli_benzerlik']:
@@ -188,7 +201,7 @@ class Pipeline:
         self._blank += 1
         if self._blank == BLANK_SCANS and self.last_text:
             self.last_text = ''  # aynı cümle yeniden belirirse yine gösterilsin
-            self.history.close_last()
+            self.history.close_last(channel=self.channel)
 
     def _wait_until_typed(self, text, region):
         """Oyunlardaki harf harf yazılan metin tamamlanana kadar bekler; cümle bitmişse hiç beklemez."""
@@ -205,6 +218,14 @@ class Pipeline:
         return text
 
     # --- Çeviri ---
+
+    def submit_text(self, text):
+        """Ekran dışından gelen satır (sesten çeviri)."""
+        if self.paused or is_same(text, self.last_text, 0.95):
+            return
+        self.last_text = text
+        self.history.close_last(channel=self.channel)
+        self._submit(Job(text, False, self._generation, time.time()))
 
     def _submit(self, job):
         with self._jobs_ready:
@@ -270,5 +291,5 @@ class Pipeline:
                 self.context.pop()
             self.context.append(source)
         text = apply_rules(text, parse_rules(s['ceviri_duzeltmeleri']))
-        self.history.add(source, text, service, start=job.created, replace=job.replace)
+        self.history.add(source, text, service, start=job.created, replace=job.replace, channel=self.channel)
         self.emit({'type': 'ceviri', 'text': text, 'source': source, 'replace': job.replace, **info})

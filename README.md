@@ -16,34 +16,44 @@ A powerful real-time screen text translation application that instantly translat
 - Tesseract runs inside the program (no `tesseract.exe` start per scan) and unchanged frames are skipped, so an idle subtitle costs almost no CPU
 - Automatic image mode that also reads coloured subtitles, plus HSV colour filter, grayscale, adaptive, Otsu and brightness modes
 - Live preview on the Reading page: see what the OCR sees, click the subtitle to pick its colour, adjust the ranges
+- When Tesseract is unsure (busy backgrounds, decorative game fonts) RapidOCR takes over, and Tesseract returns when the scene gets easy again (English and Chinese)
+- Finds the subtitle area by itself, and reads up to three more areas at the same time
+- Switches to DXGI capture when a game gives a black picture, and says so when a game hides everything in exclusive full screen
 - Small text is enlarged automatically; 16 source languages (missing language data can be downloaded from the settings)
 - Typewriter-style text is translated once it is complete, and small changes such as "It is over" / "It is not over" are noticed
 
 **Translating**
-- DeepL (with previous lines as context and optional formality), Google Translate (unofficial, no key) or LibreTranslate (your own server)
+- DeepL (with previous lines as context and optional formality), Google Translate (unofficial, no key), LibreTranslate (your own server) or an AI model through any OpenAI-compatible address, for example Ollama on your own computer
+- Notes about the game (characters, tone) and a glossary for names and terms; rule lists can be exported and shared
 - Optional fallback service when the first one is out of quota or offline
 - Memory cache and optional on-disk cache, so repeated lines are free
-- Correction lists for OCR mistakes and for names or terms
+- Correction lists for OCR mistakes
+- Used DeepL quota on the home page
 
 **Showing the result**
 - Overlay that can be placed freely (drag it), above, below or on top of the subtitle; it is never captured by the program itself
 - Font, colour, outline, box opacity and corners, width, number of lines, click-through, source text, with a live preview of every change
 - The translation stays as long as its source is on screen
 - History with search and export to SRT, TXT or CSV
+- One-off translation: press F7 and drag over a letter or an item description
+- Reads translations aloud with the voices installed in Windows
+- Translating speech for videos without subtitles: Whisper runs on your computer, the model is downloaded only when you ask for it
+- Click a word in the subtitle to see its meaning, save it and export your words to Anki
 
 **Using it**
 - One window built with Qt: a home page with the live subtitle and its translation, and a page for each group of settings
 - Every change is applied and saved at once; there is no Save button
 - First-run setup, dark, light or system theme, interface in 10 languages
-- Profiles, for example one per game; import, export and reset of the settings
+- Profiles, for example one per game, loaded when that game comes to the front; import, export and reset of the settings
+- Can start with Windows and tells you about new versions
 - Global hotkeys, tray menu, several monitors, high-DPI screens
-- The API key never enters exports, profiles or the log, and can be stored encrypted for your Windows account
+- API keys never enter exports, profiles or the log, and they can be stored encrypted for your Windows account
 
 ## Requirements
 
 - Windows 10 (version 2004 or later) or Windows 11
 - Python 3.11 or later
-- [Tesseract OCR](https://github.com/UB-Mannheim/tesseract/wiki) 5
+- [Tesseract OCR](https://github.com/UB-Mannheim/tesseract/wiki) 5 (only when running from source; the packaged version contains it)
 - A [DeepL API key](https://www.deepl.com/pro-api) if you use DeepL (Google and LibreTranslate need none)
 
 ## Installation
@@ -64,10 +74,11 @@ On the first run the program checks for Tesseract (found automatically if it is 
 
 | Default key | Action |
 | --- | --- |
+| F7 | Translate a spot on the screen once |
 | F8 | Select the subtitle area |
 | F9 | Pause / resume |
 | F10 | Exit |
-| not set | Translate once, show/hide the translation, open the history |
+| not set | Translate once, show/hide the translation, reading aloud on/off, open the history |
 
 All keys can be changed on the **Hotkeys** page. Closing the window leaves the program running in the tray; click the icon to open it again. The tray menu offers the same actions plus the target language and profiles.
 
@@ -82,20 +93,21 @@ All keys can be changed on the **Hotkeys** page. Closing the window leaves the p
 
 | Page | Contents |
 | --- | --- |
-| Translation | Source and target language, service and fallback, API key and its protection, LibreTranslate address, tone, context lines, cache |
-| Reading | Live preview, area, reading method, colour ranges, enlargement, scan interval, waiting time for typed text, similarity, minimum length and confidence, engine |
+| Translation | Source and target language, service and fallback, API key and its protection, LibreTranslate address, AI model and notes about the game, tone, context lines, cache |
+| Reading | Live preview, area, extra areas, reading method, colour ranges, enlargement, scan interval, waiting time for typed text, similarity, minimum length and confidence, engine, capture method |
+| Sound | Reading aloud: voice, speed, volume. Translating speech: model |
 | Appearance | Preview, font, colours, outline, box, position, width, number of lines, display time, area marker |
-| Hotkeys | Six actions, each with a key or key combination |
-| Corrections | Find and replace rules before and after translation |
-| Profiles | Save, load, update and delete |
+| Hotkeys | Eight actions, each with a key or key combination |
+| Corrections | Find and replace rules before and after translation, glossary |
+| Profiles | Save, load, update, delete, link to a game |
 | General | Interface language, theme, start-up, Tesseract path, history size, detailed log, data folder, export, import, reset |
 
-`config.ini`, `sfe.log`, `profiller/`, `tessdata/` and the disk cache are kept next to the program (the packaged version uses `%APPDATA%` unless a `config.ini` lies beside the exe). Set `SFE_DATA_DIR` to use another folder.
+`config.ini`, `sfe.log`, `profiller/`, `tessdata/`, `ses_modelleri/`, `kelimeler.json` and the disk cache are kept next to the program (the packaged version uses `%APPDATA%` unless a `config.ini` lies beside the exe). Set `SFE_DATA_DIR` to use another folder.
 
 ## How It Works
 
 ```
-capture (mss) -> unchanged? skip -> image mode -> Tesseract -> clean-up -> new sentence?
+capture (GDI/DXGI) -> unchanged? skip -> Tesseract / RapidOCR -> clean-up -> new sentence?
                                                                               |
 overlay + history <- corrections <- service / fallback / cache <- translation thread
 ```
@@ -117,6 +129,19 @@ Version 1.x and 2.0 compared on the same computer with the scripts in `olcum/`:
 | CPU during that test (percent of one core) | 28.5 | 2.5 |
 | Memory during that test | 87 MB | 175 MB |
 
+Version 2.1 against 2.0 in the same session: subtitle change to translation 455 ms (2.0: 491 ms), CPU 2.9 % (2.0 %), memory 235 MB (175 MB, the second OCR engine is loaded when needed).
+
+Hard scenes, automatic mode, 15 sentences each (coloured noise behind the text, exactly read):
+
+| | Tesseract only | 2.1 |
+| --- | --- | --- |
+| Arial with outline | 0 | 15 |
+| Yellow Arial with outline | 0 | 15 |
+| Arial without outline | 0 | 11 |
+| Impact / Comic Sans / Georgia italic / Consolas | 0 / 0 / 0 / 0 | 12 / 14 / 15 / 14 |
+| Segoe Script (handwriting) | 0 | 1 |
+| Time per read | 380-530 ms | 135-180 ms |
+
 The sentences and scenes are generated by the scripts; results with real films and games depend on the font and background.
 
 ```powershell
@@ -132,13 +157,13 @@ venv\Scripts\python -m pytest tests
 venv\Scripts\python tools\paketle.py
 ```
 
-The last command builds `dist/SFE/SFE.exe`, which runs without Python (Tesseract is still needed).
+The last command builds `dist/SFE/SFE.exe`, which runs without Python and contains a reduced copy of the Tesseract installed on your computer. `--zip` also makes the archive and `--kurulum` the installer (needs [Inno Setup 6](https://jrsoftware.org/isinfo.php)). On GitHub the tests run for every pull request, and pushing a tag such as `v2.1.0` prepares a draft release with both files.
 
 ```
 sfe.py               entry point
 gui.py               connects window, overlay, tray and pipeline; applies settings
 config_manager.py    settings schema, config.ini, profiles, interface texts
-core/                capture, OCR, text comparison, translation, history, hotkeys
+core/                capture, OCR, text comparison, translation, speech, history, hotkeys
 ui/                  Qt interface: theme and components, window and pages, overlay, area selector
 lang/                interface texts
 tests/               automated tests (no network, no API key)
@@ -151,10 +176,11 @@ tools/paketle.py     packaging
 - **Nothing is read:** check the Tesseract path on the General page, then look at the live preview on the Reading page.
 - **DeepL error:** use **Test connection** on the Translation page; it shows the used quota or the reason and costs no quota.
 - **Google stops answering:** the endpoint is unofficial and may limit you; wait, or choose another service.
-- **The overlay is not visible in a game:** use borderless or windowed mode; exclusive full screen hides other windows.
+- **The overlay is not visible in a game:** use borderless or windowed mode; exclusive full screen hides other windows. The program shows a warning when it notices this.
+- **No voice for your language:** add one in Windows Settings under Time & language > Speech.
 - **Hotkeys do not work in a program that runs as administrator:** start SFE as administrator too.
 - **Anything else:** turn on the detailed log and look at `sfe.log`.
 
 ## License
 
-MIT, see [LICENSE](LICENSE). Main dependencies: Qt for Python / PySide6 (LGPL-3.0), OpenCV and Tesseract (Apache-2.0).
+MIT, see [LICENSE](LICENSE). Main dependencies: Qt for Python / PySide6 (LGPL-3.0), OpenCV, Tesseract and RapidOCR (Apache-2.0). The full list is in [LISANSLAR.md](LISANSLAR.md).

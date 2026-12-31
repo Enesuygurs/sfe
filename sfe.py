@@ -12,12 +12,11 @@ import config_manager as cfg
 from config_manager import SETTINGS, get_lang
 from core.history import History
 from core.hotkeys import Hotkeys
-from core.imaging import region_valid
 from core.logs import setup_logging
 from core.ocr import Reader
 from core.pipeline import Pipeline
 from core.translate import TranslationCache, Translator
-from core.winapi import acquire_single_instance
+from core.winapi import acquire_single_instance, find_tesseract
 from gui import GuiManager, cache_path
 
 log = logging.getLogger('sfe')
@@ -25,6 +24,8 @@ log = logging.getLogger('sfe')
 
 class App:
     def __init__(self):
+        if not os.path.isfile(SETTINGS['tesseract_yolu']):  # kurulmamış, taşınmış ya da pakete gömülü
+            SETTINGS['tesseract_yolu'] = find_tesseract()
         # Kesirli ekran ölçekleri (%125, %150) yuvarlanmaz: tarama alanı pikseli pikseline tutmalı
         QGuiApplication.setHighDpiScaleFactorRoundingPolicy(Qt.HighDpiScaleFactorRoundingPolicy.PassThrough)
         self.qt = QApplication.instance() or QApplication(sys.argv[:1])
@@ -38,7 +39,9 @@ class App:
             'durdur_devam_et': lambda: self.command('toggle_pause'),
             'programi_kapat': lambda: self.command('quit'),
             'anlik_ceviri': lambda: self.command('translate_once'),
+            'alan_cevir': lambda: self.command('translate_spot'),
             'katmani_gizle': lambda: self.command('toggle_overlay'),
+            'sesli_oku_degistir': lambda: self.command('toggle_speech'),
             'gecmisi_ac': lambda: self.command('open_history'),
         })
         self.gui = GuiManager(self.pipeline, self.reader, self.translator, self.history, self.hotkeys)
@@ -53,9 +56,9 @@ class App:
         if cfg.FIRST_RUN or not SETTINGS['tesseract_yolu']:
             self.gui.open_setup()
         else:
-            if not SETTINGS['tepside_baslat']:
+            if not SETTINGS['tepside_baslat'] and '--tepsi' not in sys.argv:
                 self.gui.show_window()
-            if SETTINGS['baslangicta_baslat'] and region_valid(SETTINGS):
+            if SETTINGS['baslangicta_baslat'] and self.gui.can_run():
                 self.pipeline.set_paused(False)
         log.info('SFE %s başladı', cfg.APP_VERSION)
         try:
@@ -71,7 +74,7 @@ def main():
     if not acquire_single_instance():
         ctypes.windll.user32.MessageBoxW(None, get_lang('already_running'), get_lang('app_title'), 0x40)
         return
-    setup_logging(cfg.DATA_DIR, lambda: [SETTINGS.get('api_anahtari')], SETTINGS['ayrintili_gunluk'])
+    setup_logging(cfg.DATA_DIR, lambda: [SETTINGS.get(k) for k in cfg.SECRET_KEYS], SETTINGS['ayrintili_gunluk'])
     App().run()
     logging.shutdown()
     if sys.stdout:

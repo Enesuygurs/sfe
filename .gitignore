@@ -214,3 +214,5 @@ profiller/
 tessdata/
 ceviri_onbellek.db*
 desktop.ini
+kelimeler.json*
+ses_modelleri/

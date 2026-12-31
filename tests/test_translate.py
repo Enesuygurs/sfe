@@ -93,7 +93,7 @@ class Fake:
     def __init__(self, name, error=None):
         self.name, self.error, self.calls = name, error, []
 
-    def translate(self, text, source, target, context, formality):
+    def translate(self, text, source, target, context=None, formality='default', terms=None):
         self.calls.append((text, context))
         if self.error:
             raise TranslationError(self.error)
@@ -146,3 +146,86 @@ def test_translator_is_thread_safe(fakes, settings):
     [x.start() for x in threads]
     [x.join() for x in threads]
     assert not errors
+
+
+def llm_answer(text):
+    return lambda path, body: (200, json.dumps({'choices': [{'message': {'content': text}}]}).encode())
+
+
+def test_llm_request(http_server):
+    from core.translate import LLMService
+    http_server.handler = llm_answer('<think>düşünüyorum</think>\n"Merhaba John."')
+    service = LLMService(http_server.url + '/v1/', 'model-a', 'gizli', 'Kate bir kadın.')
+    assert service.translate('Hello John.', 'eng', 'TR', 'Önceki', 'prefer_less', {'John': 'Can'}) == 'Merhaba John.'
+    body = json.loads(http_server.requests[0][2])
+    system = body['messages'][0]['content']
+    assert http_server.requests[0][1] == '/v1/chat/completions' and body['messages'][1]['content'] == 'Hello John.'
+    assert all(x in system for x in ('English', 'Önceki', 'John = Can', 'Kate bir kadın.', 'informal'))
+    http_server.handler = lambda *_: (200, b'{"data": [{"id": "b"}, {"id": "a"}]}')
+    assert service.models() == ['a', 'b']
+
+
+def test_llm_errors(http_server):
+    from core.translate import LLMService
+    cases = [((404, b'{}'), 'model'), ((401, b'{}'), 'anahtar'), ((200, b'{}'), 'servis'), ((400, b'{}'), 'servis')]
+    for answer, kind in cases:
+        http_server.handler = lambda *_: answer
+        with pytest.raises(TranslationError) as e:
+            LLMService(http_server.url, 'm').translate('Hi.', 'eng', 'TR')
+        assert e.value.kind == kind
+    http_server.handler = llm_answer('x' * 900)  # sayıklayan model
+    with pytest.raises(TranslationError):
+        LLMService(http_server.url, 'm').translate('Hi.', 'eng', 'TR')
+    with pytest.raises(TranslationError) as e:
+        LLMService(http_server.url, '').translate('Hi.', 'eng', 'TR')
+    assert e.value.kind == 'model'
+
+
+def test_llm_without_temperature(http_server):
+    from core.translate import LLMService
+    good = llm_answer('Selam')
+    http_server.handler = lambda path, body: (400, b'{}') if b'temperature' in body else good(path, body)
+    assert LLMService(http_server.url, 'm').translate('Hi.', 'eng', 'TR') == 'Selam'
+
+
+def test_deepl_glossary(monkeypatch):
+    """Sözlük bir kez kurulur; kurulamazsa terim metinde değiştirilir. Kullanıcının kendi sözlüklerine dokunulmaz."""
+    import deepl
+    from types import SimpleNamespace as NS
+    log = []
+
+    class Client:
+        fail = False
+        def __init__(self, *a, **k): pass
+        def list_glossaries(self): return [NS(name='Benim', glossary_id='1'), NS(name='SFE-eski', glossary_id='2')]
+        def delete_glossary(self, g): log.append(('sil', g.name))
+        def create_glossary(self, name, source, target, entries):
+            if self.fail:
+                raise deepl.DeepLException('sınır')
+            log.append(('kur', source, target, entries))
+            return NS(name=name, glossary_id='yeni')
+        def translate_text(self, text, **options):
+            log.append((text, options.get('glossary')))
+            return NS(text='çeviri')
+    monkeypatch.setattr(deepl, 'DeepLClient', Client)
+    service = DeepLService('sahte')
+    for _ in range(2):
+        service.translate('John is here.', 'eng', 'PT-BR', terms={'John': 'João'})
+    assert log == [('sil', 'SFE-eski'), ('kur', 'EN', 'PT', {'John': 'João'}), ('John is here.', 'yeni'), ('John is here.', 'yeni')]
+    log.clear()
+    Client.fail = True
+    DeepLService('sahte').translate('John is here.', 'eng', 'TR', terms={'John': 'Can'})
+    assert log[-1] == ('Can is here.', None)
+
+
+def test_terms_reach_plain_services_and_cache(http_server):
+    from config_manager import DEFAULTS
+    http_server.handler = lambda *_: (200, b'{"translatedText": "x"}')
+    s = dict(DEFAULTS, ceviri_servis='libretranslate', yedek_servis='yok', libretranslate_adresi=http_server.url, sozluk='John => Can')
+    t = Translator()
+    t.translate('John is here.', s), t.translate('John is here.', s)
+    assert [json.loads(r[2])['q'] for r in http_server.requests] == ['Can is here.']
+    s['sozluk'] = 'John => Cem\nKate => Kader'
+    assert not t.translate('John is here.', s).cached
+    s['sozluk'] = 'John => Cem'  # satırda geçmeyen terim önbelleği bozmaz
+    assert t.translate('John is here.', s).cached

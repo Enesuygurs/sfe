@@ -95,7 +95,7 @@ class SetupPage(QWidget):
         self.path = self.path if os.path.isfile(self.path) else find_tesseract()  # bu arada kurulmuş olabilir
         self._refresh()
         key = self.key.text().strip()
-        if not os.path.isfile(self.path):
+        if not os.path.isfile(self.path) and not self.app.reader.ready_without_tesseract(SETTINGS):
             self.error.setText(get_lang('ocr_error_yol'))
         elif self.deepl.isChecked() and not key:
             self.error.setText(get_lang('translation_error_anahtar'))

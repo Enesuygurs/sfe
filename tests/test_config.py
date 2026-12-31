@@ -144,3 +144,29 @@ def test_protected_key(config_dir):
     cfg.save_settings()
     text = (config_dir / 'config.ini').read_text(encoding='utf-8')
     assert 'gizli-anahtar-123' in text and cfg.PROTECTED_KEY not in text
+
+
+def test_extra_regions_and_new_hotkey(config_dir):
+    assert cfg.extra_regions('1,2,300,40;bozuk;5,6,7,8;-9,0,50,50') == [
+        {'left': 1, 'top': 2, 'width': 300, 'height': 40}, {'left': -9, 'top': 0, 'width': 50, 'height': 50}]
+    assert cfg.pack_regions(cfg.extra_regions('1,2,300,40')) == '1,2,300,40'
+    with open(cfg.CONFIG_FILE, 'w', encoding='utf-8') as f:
+        f.write('[Kisayollar]\nalan_sec = f7\n')
+    cfg.load_settings()  # yeni kısayolun varsayılan tuşu, kullanıcının seçtiği tuşu ezmez
+    assert cfg.SETTINGS['alan_sec'] == 'f7' and cfg.SETTINGS['alan_cevir'] == ''
+
+
+def test_llm_key_is_secret(config_dir, tmp_path):
+    cfg.SETTINGS['llm_anahtari'] = 'cok-gizli-llm'
+    path = tmp_path / 'a.json'
+    cfg.export_settings(str(path))
+    cfg.save_profile('Gizli')
+    try:
+        assert 'cok-gizli-llm' not in path.read_text(encoding='utf-8') + open(cfg._profile_path('Gizli'), encoding='utf-8').read()
+    finally:
+        cfg.delete_profile('Gizli')
+    cfg.SETTINGS['anahtari_koru'] = True
+    cfg.save_settings()
+    assert 'cok-gizli-llm' not in open(cfg.CONFIG_FILE, encoding='utf-8').read()
+    cfg.load_settings()
+    assert cfg.SETTINGS['llm_anahtari'] == 'cok-gizli-llm'

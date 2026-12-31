@@ -96,12 +96,13 @@ class _Pane(QWidget):
             p.setPen(QPen(QColor(255, 255, 255, 70), 1))
             p.drawLine(QPointF(0, self.at.y()), QPointF(self.width(), self.at.y()))
             p.drawLine(QPointF(self.at.x(), 0), QPointF(self.at.x(), self.height()))
-        pill(p, get_lang('selector_hint'), QPointF(self.width() / 2, 72))
+        pill(p, self.owner.hint, QPointF(self.width() / 2, 72))
 
 
 class AreaSelector(QObject):
-    def __init__(self, on_done):
+    def __init__(self, on_done, hint='selector_hint'):
         super().__init__()
+        self.hint = get_lang(hint)
         self.on_done = on_done
         self.panes = [_Pane(screen, self) for screen in QGuiApplication.screens()]
         for pane in self.panes:
