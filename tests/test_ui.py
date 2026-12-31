@@ -200,6 +200,17 @@ def test_extra_area_has_its_own_overlay(gui):
     assert gui.areas == []
 
 
+def assert_fits(card):
+    """Metin karta sığar, kaydırma çubuğu çıkmaz ve yazının arkasında kartın rengi görünür."""
+    QTest.qWait(50)
+    assert card.scroll.verticalScrollBar().maximum() == 0 and not card.scroll.verticalScrollBar().isVisible()
+    image = card.grab().toImage()
+    ratio = image.devicePixelRatio()
+    at = card.scroll.mapTo(card, card.scroll.rect().topRight())
+    inside, outside = (image.pixelColor(int((at.x() + dx) * ratio), int((at.y() + 3) * ratio)) for dx in (-2, 5))
+    assert inside == outside
+
+
 def test_spot_translation(gui, monkeypatch):
     from core.ocr import ReadResult
     from core.translate import Translation, TranslationError
@@ -212,7 +223,13 @@ def test_spot_translation(gui, monkeypatch):
     gui._quick = card = QuickCard(region, QApplication.primaryScreen())
     gui._spot_ready(card, ('Bir mektup', 'A letter'))
     assert card.text.text() == 'Bir mektup' and gui.history.entries()[-1].source == 'A letter'
+    assert_fits(card)
+    gui._spot_ready(card, ('Uzun bir mektup satırı. ' * 6, 'A long line of the letter. ' * 6))
+    assert_fits(card)
+    tall = card.height()
     gui._spot_ready(card, TranslationError('ag'))
+    assert_fits(card)
+    assert card.height() < tall / 2
     assert card.text.text() == cfg.get_lang('translation_error_ag')
     card.close()
 
