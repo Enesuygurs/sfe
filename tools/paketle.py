@@ -14,7 +14,24 @@ import PyInstaller.__main__
 from PIL import Image
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+SIZES = (256, 128, 64, 48, 40, 32, 24, 20, 16)
 DATA = ('lang', 'target_languages.json', 'interface_languages.json')
+
+
+def write_icon(path, work):
+    """Simge her boyut için ayrı çizilir; küçükleri büyüğünden küçültülmez."""
+    os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
+    sys.path.insert(0, ROOT)
+    from PySide6.QtGui import QGuiApplication
+    from ui.icons import logo_pixmap
+    app = QGuiApplication.instance() or QGuiApplication([])
+    images = []
+    for size in SIZES:
+        png = os.path.join(work, f'{size}.png')
+        logo_pixmap(size).save(png)
+        images.append(Image.open(png).convert('RGBA'))
+    images[0].save(path, sizes=[(s, s) for s in SIZES], append_images=images[1:])
+    del app
 
 
 def main():
@@ -23,7 +40,7 @@ def main():
     out = parser.parse_args().cikti
     work = tempfile.mkdtemp(prefix='sfe_paket_')
     icon = os.path.join(work, 'sfe.ico')
-    Image.open(os.path.join(ROOT, 'images', 'icon.png')).convert('RGBA').save(icon, sizes=[(s, s) for s in (16, 32, 48, 256)])
+    write_icon(icon, work)
     args = [os.path.join(ROOT, 'sfe.py'), '--name=SFE', '--windowed', '--noconfirm', f'--icon={icon}', f'--distpath={out}',
             f'--workpath={work}', f'--specpath={work}', f'--paths={ROOT}', '--exclude-module=tkinter']
     for item in DATA:

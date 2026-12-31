@@ -36,11 +36,11 @@ SHAPES = {
     'reset': '<path d="M5 5v4.5h4.5M5.4 9.5A7.5 7.5 0 1 1 4.6 13"/>',
     'hidden': '<path d="M4 4l16 16M9.5 6.2A9 9 0 0 1 12 5.8c6 0 9.5 6.2 9.5 6.2a16 16 0 0 1-3 3.6M6.3 7.6A15.6 15.6 0 0 0 2.5 12S6 18.2 12 18.2a9 9 0 0 0 4-1M10 10a2.8 2.8 0 0 0 4 4"/>',
 }
-# Uygulama simgesi: yeşilden sarıya geçen kutu içinde altyazı satırları
-LOGO = '''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><defs><linearGradient id="g" x1="0" y1="0.4" x2="1" y2="0.6">
-<stop offset="0" stop-color="{a}"/><stop offset="1" stop-color="{b}"/></linearGradient></defs>
-<rect x="3" y="7" width="58" height="50" rx="13" fill="url(#g)"/><g stroke="{ink}" stroke-width="5" stroke-linecap="round">
-<path d="M14 25h9M32 25h18M14 34h22M45 34h5M14 43h6M29 43h21"/></g></svg>'''
+# Uygulama simgesi: altyazı satırlarından bir S; ayrı duran renkli parça çeviridir
+LOGO = '''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256"><defs>
+<linearGradient id="g" gradientUnits="userSpaceOnUse" x1="0" y1="8" x2="0" y2="248"><stop offset="0" stop-color="#34343B"/><stop offset="1" stop-color="#17171B"/></linearGradient></defs>
+<rect x="8" y="8" width="240" height="240" rx="58" fill="url(#g)"/><g fill="none" stroke-linecap="round" stroke-width="{width}">
+<path stroke="{ink}" d="M186 70H104A29 29 0 0 0 104 128H152A29 29 0 0 1 152 186H{cut}"/><path stroke="{accent}" d="M70 186H{end}"/></g></svg>'''
 
 
 def _render(svg, size, ratio):
@@ -79,8 +79,10 @@ def icon(name, color, size=18, gap=0):
 
 
 def logo_pixmap(size, active=True, ratio=1.0):
-    a, b, ink = ('#5FE32B', '#E3EF3A', '#FFFFFF') if active else ('#6B737B', '#9AA2AA', '#FFFFFF')
-    return _render(LOGO.format(a=a, b=b, ink=ink), size, ratio)
+    ink, accent = ('#F4F4F6', '#BDEB3D') if active else ('#A6A6AE', '#5C5C66')
+    # Küçük boyutta çizgi kalınlaşır, iki parçanın arası açılır
+    width, cut, end = (34, 158, 96) if size * ratio <= 24 else (30, 151, 107)
+    return _render(LOGO.format(ink=ink, accent=accent, width=width, cut=cut, end=end), size, ratio)
 
 
 def logo_icon(active=True):
