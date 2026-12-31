@@ -6,16 +6,17 @@ from PySide6.QtWidgets import QAbstractButton, QButtonGroup, QHBoxLayout, QLabel
 from config_manager import SETTINGS, get_lang
 from core.winapi import exclude_from_capture
 from .frame import FramelessWindow
-from .history import HistoryPage
+from .history import HistoryPage, WordsPage
 from .home import HomePage
 from .icons import logo_pixmap, pixmap
 from .overlay import intersects
 from .pages import AppearancePage, CorrectionsPage, GeneralPage, HotkeysPage, ProfilesPage, ReadingPage, TranslationPage
+from .sound import SoundPage
 from .setup import SetupPage
 from .theme import C, font
 from .widgets import Toast, draw_keys, label
 
-PAGES = (('home', HomePage), ('history', HistoryPage), None, ('translation', TranslationPage), ('reading', ReadingPage),
+PAGES = (('home', HomePage), ('history', HistoryPage), ('words', WordsPage), None, ('translation', TranslationPage), ('reading', ReadingPage), ('sound', SoundPage),
          ('appearance', AppearancePage), ('hotkeys', HotkeysPage), ('corrections', CorrectionsPage), ('profiles', ProfilesPage), None,
          ('general', GeneralPage))
 ICONS = {'translation': 'translate'}

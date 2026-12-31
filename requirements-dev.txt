@@ -1,4 +1,5 @@
 -r requirements.txt
 pytest>=8
 pyinstaller>=6
+pefile>=2023
 psutil>=5.9

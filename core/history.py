@@ -13,6 +13,7 @@ class Entry:
     translation: str
     service: str = ''
     end: float = 0.0
+    channel: int = 0  # hangi alandan geldi (0: asıl altyazı)
 
 
 def _srt_time(seconds):
@@ -30,26 +31,30 @@ class History:
             if size != self._items.maxlen:
                 self._items = deque(self._items, maxlen=size)
 
-    def add(self, source, translation, service='', start=None, replace=False):
+    def add(self, source, translation, service='', start=None, replace=False, channel=0):
         """replace: harf harf yazılan metnin son hâli, yarım kalan kaydın yerine geçer."""
         start = start or time.time()
         with self._lock:
-            last = self._items[-1] if self._items else None
+            last = self._last(channel)
             if last and last.source == source and (not last.end or start - last.end < 5):  # hâlâ ekranda ya da yeni kayboldu
                 last.end, last.translation = 0.0, translation
                 return
             if last and replace:
-                self._items.pop()
+                self._items = deque((e for e in self._items if e is not last), maxlen=self._items.maxlen)
                 start = last.start
             elif last and not last.end:
                 last.end = start
-            self._items.append(Entry(start, source, translation, service))
+            self._items.append(Entry(start, source, translation, service, channel=channel))
 
-    def close_last(self, when=None):
+    def _last(self, channel):
+        return next((e for e in reversed(self._items) if e.channel == channel), None)
+
+    def close_last(self, when=None, channel=0):
         """Kaynak metin ekrandan kaybolunca kaydın bitiş zamanını yazar."""
         with self._lock:
-            if self._items and not self._items[-1].end:
-                self._items[-1].end = when or time.time()
+            last = self._last(channel)
+            if last and not last.end:
+                last.end = when or time.time()
 
     def entries(self):
         with self._lock:

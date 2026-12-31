@@ -99,10 +99,104 @@ def dpapi_unprotect(token):
         return None
 
 
+# --- Öndeki pencere: oyuna göre profil ve tam ekran uyarısı ---
+
+def _exe_of(hwnd):
+    pid = wintypes.DWORD()
+    _user32.GetWindowThreadProcessId(wintypes.HWND(hwnd), ctypes.byref(pid))
+    if not pid.value or pid.value == os.getpid():
+        return ''
+    _kernel32.OpenProcess.restype = wintypes.HANDLE
+    handle = _kernel32.OpenProcess(0x1000, False, pid.value)  # PROCESS_QUERY_LIMITED_INFORMATION
+    if not handle:
+        return ''
+    try:
+        name, size = ctypes.create_unicode_buffer(1024), wintypes.DWORD(1024)
+        ok = _kernel32.QueryFullProcessImageNameW(wintypes.HANDLE(handle), 0, name, ctypes.byref(size))
+        return os.path.basename(name.value).lower() if ok else ''
+    finally:
+        _kernel32.CloseHandle(wintypes.HANDLE(handle))
+
+
+def foreground_exe():
+    """Öndeki pencerenin program adı (küçük harfle, örneğin 'oyun.exe'); SFE'nin kendisi ya da bilinmiyorsa ''."""
+    if not IS_WINDOWS:
+        return ''
+    _user32.GetForegroundWindow.restype = wintypes.HWND
+    hwnd = _user32.GetForegroundWindow()
+    return _exe_of(hwnd) if hwnd else ''
+
+
+def open_programs():
+    """Başlıklı ve görünür penceresi olan programlar: {program adı: pencere başlığı}"""
+    result = {}
+    if not IS_WINDOWS:
+        return result
+
+    @ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+    def visit(hwnd, _):
+        length = _user32.GetWindowTextLengthW(wintypes.HWND(hwnd))
+        if length and _user32.IsWindowVisible(wintypes.HWND(hwnd)) and not _user32.GetWindow(wintypes.HWND(hwnd), 4):
+            title = ctypes.create_unicode_buffer(length + 1)
+            _user32.GetWindowTextW(wintypes.HWND(hwnd), title, length + 1)
+            exe = _exe_of(hwnd)
+            if exe and exe not in ('explorer.exe', 'textinputhost.exe', 'applicationframehost.exe'):
+                result.setdefault(exe, title.value)
+        return True
+    _user32.EnumWindows(visit, 0)
+    return result
+
+
+def exclusive_fullscreen():
+    """Bir oyun ekranı tek başına kullanıyor mu? Öyleyse Windows başka pencereyi üstte göstermeyebilir."""
+    if not IS_WINDOWS:
+        return False
+    state = ctypes.c_int()
+    return ctypes.windll.shell32.SHQueryUserNotificationState(ctypes.byref(state)) == 0 and state.value == 3
+
+
+# --- Windows ile başlama (yalnızca bu kullanıcı için) ---
+
+RUN_KEY = r'Software\Microsoft\Windows\CurrentVersion\Run'
+RUN_NAME = 'SFE'
+
+
+def autostart_command():
+    if getattr(sys, 'frozen', False):
+        return f'"{sys.executable}" --tepsi'
+    python = os.path.join(os.path.dirname(sys.executable), 'pythonw.exe')
+    script = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'sfe.py')
+    return f'"{python}" "{script}" --tepsi'
+
+
+def autostart_enabled():
+    if not IS_WINDOWS:
+        return False
+    import winreg
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, RUN_KEY) as key:
+            return winreg.QueryValueEx(key, RUN_NAME)[0] == autostart_command()
+    except OSError:
+        return False
+
+
+def set_autostart(on):
+    import winreg
+    with winreg.CreateKeyEx(winreg.HKEY_CURRENT_USER, RUN_KEY, 0, winreg.KEY_SET_VALUE) as key:
+        if on:
+            winreg.SetValueEx(key, RUN_NAME, 0, winreg.REG_SZ, autostart_command())
+        else:
+            try:
+                winreg.DeleteValue(key, RUN_NAME)
+            except FileNotFoundError:
+                pass
+
+
 def find_tesseract():
-    """tesseract.exe'yi PATH, kayıt defteri ve bilinen klasörlerde arar; bulamazsa ''."""
+    """tesseract.exe'yi paketin içinde, PATH'te, kayıt defterinde ve bilinen klasörlerde arar; bulamazsa ''."""
     import shutil
-    candidates = [shutil.which('tesseract')]
+    candidates = [os.path.join(getattr(sys, '_MEIPASS', ''), 'tesseract', 'tesseract.exe') if getattr(sys, 'frozen', False) else None,
+                  shutil.which('tesseract')]
     if IS_WINDOWS:
         import winreg
         for root in (winreg.HKEY_LOCAL_MACHINE, winreg.HKEY_CURRENT_USER):

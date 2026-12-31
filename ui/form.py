@@ -1,6 +1,6 @@
 """Sayfa iskeleti ve ayarlara bağlı alanlar. Her değişiklik `app.change` ile hemen uygulanır; Kaydet düğmesi yoktur."""
-from PySide6.QtCore import Qt, Signal
-from PySide6.QtWidgets import QLineEdit, QScrollArea, QSizePolicy, QVBoxLayout, QWidget
+from PySide6.QtCore import Qt, QTimer, Signal
+from PySide6.QtWidgets import QLineEdit, QPlainTextEdit, QScrollArea, QSizePolicy, QVBoxLayout, QWidget
 
 import config_manager as cfg
 from config_manager import SETTINGS, get_lang
@@ -22,6 +22,7 @@ LABELS = {  # ayar anahtarı -> dil dosyasındaki anahtar
     'ocr_guven_esigi': 'settings_ocr_confidence', 'ocr_buyutme': 'settings_ocr_scale',
     'degismeyen_kareyi_atla': 'settings_skip_unchanged', 'otomatik_ters_cevirme': 'settings_ocr_auto_invert',
     'otomatik_ters_cevirme_esigi': 'settings_ocr_auto_invert_threshold', 'esik_degeri': 'settings_ocr_threshold_value',
+    'yakalama': 'settings_capture', 'otomatik_profil': 'settings_auto_profile', 'guncelleme_denetle': 'settings_update_check',
     'font_ailesi': 'settings_font_family', 'font_boyutu': 'settings_font_size', 'font_kalin': 'settings_font_bold',
     'font_italik': 'settings_font_italic', 'font_alti_cizili': 'settings_font_underline',
     'font_rengi': 'settings_font_color', 'arka_plan_rengi': 'settings_bg_color', 'arka_plan_goster': 'settings_show_bg',
@@ -32,11 +33,15 @@ LABELS = {  # ayar anahtarı -> dil dosyasındaki anahtar
     'tiklama_gecirgen': 'settings_click_through', 'bolge_gostergesi': 'settings_region_indicator',
     'tarama_arkaplan_opaklik': 'settings_shade_opacity',
     'alan_sec': 'settings_hotkey_select', 'durdur_devam_et': 'settings_hotkey_pause', 'programi_kapat': 'settings_hotkey_exit',
-    'anlik_ceviri': 'settings_hotkey_once', 'katmani_gizle': 'settings_hotkey_overlay', 'gecmisi_ac': 'settings_hotkey_history',
+    'anlik_ceviri': 'settings_hotkey_once', 'alan_cevir': 'settings_hotkey_quick', 'ek_alanlar': 'settings_extra_areas', 'katmani_gizle': 'settings_hotkey_overlay', 'gecmisi_ac': 'settings_hotkey_history',
+    'sozluk': 'corrections_terms', 'llm_adresi': 'settings_llm_url', 'llm_modeli': 'settings_llm_model',
+    'llm_anahtari': 'settings_llm_key', 'llm_notu': 'settings_llm_notes',
+    'sesli_oku': 'settings_speak', 'ses_adi': 'settings_voice', 'ses_hizi': 'settings_voice_rate', 'ses_duzeyi': 'settings_voice_volume',
+    'sesten_cevir': 'settings_listen', 'konusma_modeli': 'settings_listen_model', 'sesli_oku_degistir': 'settings_hotkey_speak',
     'kaynak_duzeltmeleri': 'corrections_source', 'ceviri_duzeltmeleri': 'corrections_target',
 }
-SERVICE_NAMES = {'deepl': 'DeepL', 'google': 'Google', 'libretranslate': 'LibreTranslate'}
-OPTION_PREFIX = {'tema': 'opt_theme_', 'isleme_modu': 'opt_mode_', 'ocr_motoru': 'opt_engine_', 'deepl_uslup': 'opt_formality_',
+SERVICE_NAMES = {'deepl': 'DeepL', 'google': 'Google', 'libretranslate': 'LibreTranslate', 'llm': 'LLM'}
+OPTION_PREFIX = {'konusma_modeli': 'opt_listen_', 'tema': 'opt_theme_', 'isleme_modu': 'opt_mode_', 'ocr_motoru': 'opt_engine_', 'yakalama': 'opt_capture_', 'deepl_uslup': 'opt_formality_',
                  'konum_modu': 'opt_position_', 'bolge_gostergesi': 'opt_region_'}
 
 
@@ -71,6 +76,37 @@ class TextField(QLineEdit):
     def set(self, value):
         self._old = value
         self.setText(value)
+
+
+class TextArea(QPlainTextEdit):
+    """Birkaç satırlık metin; yazma durunca haber verir."""
+    changed = Signal(str)
+
+    def __init__(self, value, height=84):
+        super().__init__(value)
+        self.setFixedHeight(height)
+        self.setTabChangesFocus(True)
+        self._timer = QTimer(self, singleShot=True, interval=700)
+        self._timer.timeout.connect(self._finish)
+        self._old = value
+        self.textChanged.connect(self._timer.start)
+
+    def focusOutEvent(self, event):
+        super().focusOutEvent(event)
+        self._finish()
+
+    def _finish(self):
+        self._timer.stop()
+        text = self.toPlainText().strip()
+        if text != self._old:
+            self._old = text
+            self.changed.emit(text)
+
+    def set(self, value):
+        if value != self._old:
+            self._old = value
+            self.setPlainText(value)
+            self._timer.stop()
 
 
 class Page(QWidget):

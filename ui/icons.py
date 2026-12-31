@@ -17,6 +17,8 @@ SHAPES = {
     'corrections': '<path d="M4 7h12M4 12h7M4 17h5M12.5 16.5l2.7 2.7 5.3-5.7"/>',
     'profiles': '<path d="M12 3.8 3.8 8 12 12.2 20.2 8zM4 12.2l8 4.1 8-4.1M4 16.2l8 4.1 8-4.1"/>',
     'general': '<path d="M4 7.5h8.5M17.5 7.5H20M4 16.5h2.5M11.5 16.5H20"/><circle cx="15" cy="7.5" r="2.4"/><circle cx="9" cy="16.5" r="2.4"/>',
+    'sound': '<path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5z"/><path d="M15.3 9a4.2 4.2 0 0 1 0 6M17.8 6.5a7.8 7.8 0 0 1 0 11"/>',
+    'words': '<path d="M5 19V6.5A2.5 2.5 0 0 1 7.5 4H19v13H7.2A2.2 2.2 0 0 0 5 19.2 1.8 1.8 0 0 0 6.8 21H19"/><path d="M9.5 8.5h5.5"/>',
     'play': '<path d="M8 5.6v12.8L18.5 12z" fill="currentColor"/>',
     'pause': '<path d="M8.5 6v12M15.5 6v12" stroke-width="3"/>',
     'plus': '<path d="M12 5v14M5 12h14"/>',

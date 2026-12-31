@@ -75,7 +75,7 @@ def test_auto_mode_reads_colored_and_dark_text(reader, settings):
 
 @needs_tesseract
 def test_auto_mode_is_cheaper_while_screen_is_empty(reader, settings, monkeypatch):
-    settings.update(tesseract_yolu=TESSERACT, isleme_modu='otomatik')
+    settings.update(tesseract_yolu=TESSERACT, isleme_modu='otomatik', ocr_motoru='tesseract')
     reader.retry_all_modes()
     modes, original = [], reader._read_mode
     monkeypatch.setattr(reader, '_read_mode', lambda e, i, mode, s: modes.append(mode) or original(e, i, mode, s))

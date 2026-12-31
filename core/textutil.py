@@ -94,6 +94,12 @@ def parse_rules(text):
     return rules
 
 
+def parse_terms(text):
+    """Sözlük: 'terim => karşılık' satırlarından {terim: karşılık}"""
+    pairs = (line.split('=>', 1) for line in (text or '').splitlines() if '=>' in line and not line.lstrip().startswith('#'))
+    return {old.strip(): new.strip() for old, new in pairs if old.strip() and new.strip()}
+
+
 def apply_rules(text, rules):
     for pattern, new in rules:
         text = pattern.sub(lambda _m, new=new: new, text)
