@@ -1,153 +1,367 @@
-import os
-import sys
-import json
-import configparser
+"""Ayarlar: tek bir şema üzerinden okuma, doğrulama, kaydetme, içe/dışa aktarma ve profiller.
 
-CONFIG_FILE = 'config.ini'
+Eski sürümlerin config.ini dosyaları olduğu gibi okunur; eksik anahtarlar varsayılanla tamamlanır,
+geçersiz değerler programı durdurmaz. SETTINGS sözlüğü her zaman aynı nesnedir (yerinde güncellenir).
+"""
+import configparser
+import json
+import os
+import re
+import sys
+import threading
+from dataclasses import dataclass
+from typing import Any, Optional, Tuple
+
+APP_VERSION = '2.0.0'
+
+
+def _app_dir():
+    if getattr(sys, 'frozen', False):
+        return os.path.dirname(sys.executable)
+    return os.path.dirname(os.path.abspath(__file__))
+
+
+def _data_dir():
+    """config.ini, günlük, profiller ve indirilen dil verilerinin klasörü."""
+    override = os.environ.get('SFE_DATA_DIR')
+    if override:
+        os.makedirs(override, exist_ok=True)
+        return override
+    app = _app_dir()
+    if not getattr(sys, 'frozen', False) or os.path.exists(os.path.join(app, 'config.ini')):
+        return app  # kaynak koddan çalıştırma veya taşınabilir kurulum
+    path = os.path.join(os.environ.get('APPDATA', app), 'SFE')
+    os.makedirs(path, exist_ok=True)
+    return path
+
+
+DATA_DIR = _data_dir()
+CONFIG_FILE = os.path.join(DATA_DIR, 'config.ini')
+PROFILE_DIR = os.path.join(DATA_DIR, 'profiller')
+
+
+@dataclass(frozen=True)
+class Field:
+    section: str
+    default: Any
+    lo: Optional[float] = None
+    hi: Optional[float] = None
+    choices: Optional[Tuple[str, ...]] = None
+
+
+MODES = ('otomatik', 'renk_filtresi', 'gri_esik', 'adaptif_esik')
+SERVICES = ('deepl', 'google', 'libretranslate')
+
+SCHEMA = {
+    # Genel
+    'tesseract_yolu': Field('Genel', ''),
+    'api_anahtari': Field('Genel', ''),
+    'arayuz_dili': Field('Genel', 'TR'),
+    'tema': Field('Genel', 'koyu', choices=('koyu', 'acik', 'sistem')),
+    'baslangicta_baslat': Field('Genel', True),
+    'tepside_baslat': Field('Genel', False),
+    # Çeviri
+    'hedef_dil': Field('Genel', 'TR'),
+    'kaynak_dil': Field('Genel', 'eng'),
+    'ceviri_servis': Field('Genel', 'deepl', choices=SERVICES),
+    'yedek_servis': Field('Genel', 'yok', choices=('yok',) + SERVICES),
+    'libretranslate_adresi': Field('Genel', 'http://localhost:5000'),
+    'baglam_satir_sayisi': Field('Genel', 2, 0, 5),
+    'deepl_uslup': Field('Genel', 'default', choices=('default', 'prefer_more', 'prefer_less')),
+    'onbellek_boyutu': Field('Genel', 500, 0, 20000),
+    'onbellek_diskte': Field('Genel', False),
+    'anahtari_koru': Field('Genel', False),
+    'kaynak_duzeltmeleri': Field('Genel', ''),
+    'ceviri_duzeltmeleri': Field('Genel', ''),
+    'gecmis_boyutu': Field('Genel', 500, 0, 20000),
+    'ayrintili_gunluk': Field('Genel', False),
+    # Tarama bölgesi (birden çok ekranda negatif olabilir)
+    'top': Field('Bolge', 0),
+    'left': Field('Bolge', 0),
+    'width': Field('Bolge', 0, 0),
+    'height': Field('Bolge', 0, 0),
+    # OCR
+    'isleme_modu': Field('OCR', 'otomatik', choices=MODES),
+    'esik_degeri': Field('OCR', 150, 0, 255),
+    'otomatik_ters_cevirme': Field('OCR', True),
+    'otomatik_ters_cevirme_esigi': Field('OCR', 127, 0, 255),
+    'renk_alt_sinir_h': Field('OCR', 0, 0, 180),
+    'renk_alt_sinir_s': Field('OCR', 0, 0, 255),
+    'renk_alt_sinir_v': Field('OCR', 180, 0, 255),
+    'renk_ust_sinir_h': Field('OCR', 180, 0, 180),
+    'renk_ust_sinir_s': Field('OCR', 30, 0, 255),
+    'renk_ust_sinir_v': Field('OCR', 255, 0, 255),
+    'ocr_motoru': Field('OCR', 'otomatik', choices=('otomatik', 'pytesseract')),
+    'ocr_guven_esigi': Field('OCR', 70, 0, 100),
+    'ocr_buyutme': Field('OCR', 'otomatik', choices=('otomatik', '1', '2', '3')),
+    'degismeyen_kareyi_atla': Field('OCR', True),
+    'yazim_bekleme': Field('OCR', 1.5, 0, 5),
+    # Görünüm
+    'font_ailesi': Field('Arayuz', 'Arial'),
+    'font_boyutu': Field('Arayuz', 20, 6, 120),
+    'font_kalin': Field('Arayuz', True),
+    'font_italik': Field('Arayuz', False),
+    'font_alti_cizili': Field('Arayuz', False),
+    'font_rengi': Field('Arayuz', 'white'),
+    'arka_plan_rengi': Field('Arayuz', 'black'),
+    'arka_plan_goster': Field('Arayuz', True),
+    'kose_yuvarlama': Field('Arayuz', 10, 0, 40),
+    'kontur_kalinligi': Field('Arayuz', 0, 0, 6),
+    'kontur_rengi': Field('Arayuz', 'black'),
+    'seffaflik': Field('Arayuz', 0.7, 0.1, 1.0),
+    'konum_modu': Field('Arayuz', 'serbest', choices=('serbest', 'bolge_ustu', 'bolge_alti', 'bolge_uzeri')),
+    'ekran_ust_bosluk': Field('Arayuz', 30),
+    'azami_genislik': Field('Arayuz', 80, 20, 100),
+    'azami_satir': Field('Arayuz', 3, 1, 10),
+    'kaynagi_goster': Field('Arayuz', False),
+    'ceviri_omru': Field('Arayuz', 3.0, 0.5, 60),
+    'kaynak_ekrandayken_goster': Field('Arayuz', True),
+    'tiklama_gecirgen': Field('Arayuz', False),
+    'bolge_gostergesi': Field('Arayuz', 'golge', choices=('golge', 'cerceve', 'yok')),
+    'tarama_arkaplan_opaklik': Field('Arayuz', 0.55, 0.0, 1.0),
+    # Tarama
+    'kontrol_araligi': Field('Arayuz', 0.25, 0.05, 10),
+    'kaynak_metin_benzerlik_esigi': Field('Arayuz', 0.8, 0.1, 1.0),
+    'akilli_benzerlik': Field('Arayuz', True),
+    'kaynak_metin_min_uzunluk': Field('Arayuz', 3, 1, 100),
+    # Kısayollar (boş = atanmamış)
+    'alan_sec': Field('Kisayollar', 'f8'),
+    'durdur_devam_et': Field('Kisayollar', 'f9'),
+    'programi_kapat': Field('Kisayollar', 'f10'),
+    'anlik_ceviri': Field('Kisayollar', ''),
+    'katmani_gizle': Field('Kisayollar', ''),
+    'gecmisi_ac': Field('Kisayollar', ''),
+}
+DEFAULTS = {k: f.default for k, f in SCHEMA.items()}
+HOTKEY_KEYS = tuple(k for k, f in SCHEMA.items() if f.section == 'Kisayollar')
+# Profile girmeyenler: gizli ya da bilgisayara özgü olanlar
+NOT_IN_PROFILE = {'api_anahtari', 'anahtari_koru', 'tesseract_yolu', 'arayuz_dili', 'tema', 'baslangicta_baslat', 'tepside_baslat',
+                  'ayrintili_gunluk', 'onbellek_diskte', 'libretranslate_adresi', *HOTKEY_KEYS}
+PROTECTED_KEY = 'api_anahtari_korumali'
+
 SETTINGS = {}
 LANG_STRINGS = {}
+_FALLBACK_STRINGS = {}
 SUPPORTED_INTERFACE_LANGUAGES = {}
 SUPPORTED_TARGET_LANGUAGES = {}
-config = configparser.ConfigParser()
+config = configparser.ConfigParser(interpolation=None)
+_save_lock = threading.RLock()
+
+
+# --- Dil ---------------------------------------------------------------------------------------
+
+def get_resource_path(relative_path):
+    base = getattr(sys, '_MEIPASS', None) or os.path.dirname(os.path.abspath(__file__))
+    return os.path.join(base, relative_path)
+
+
+def _read_json(relative_path):
+    with open(get_resource_path(relative_path), 'r', encoding='utf-8') as f:
+        return json.load(f)
+
+
+def load_interface_language(lang_code):
+    """Sözlükler yerinde güncellenir; eksik metinler İngilizceye düşer."""
+    if not _FALLBACK_STRINGS:
+        _FALLBACK_STRINGS.update(_read_json('lang/en.json'))
+    try:
+        strings = _read_json(f'lang/{lang_code.lower()}.json')
+    except (FileNotFoundError, AttributeError, ValueError):
+        strings = _FALLBACK_STRINGS
+    LANG_STRINGS.clear()
+    LANG_STRINGS.update(strings)
+
 
 def get_lang(key, **kwargs):
-    return LANG_STRINGS.get(key, key).format(**kwargs)
+    text = LANG_STRINGS.get(key) or _FALLBACK_STRINGS.get(key, key)
+    return text.format(**kwargs) if kwargs else text
+
 
 def get_key_from_value(dictionary, value):
     return next((k for k, v in dictionary.items() if v == value), None)
 
-def get_resource_path(relative_path):
-    try: base_path = sys._MEIPASS
-    except Exception: base_path = os.path.abspath(".")
-    return os.path.join(base_path, relative_path)
 
-def load_interface_language(lang_code):
-    global LANG_STRINGS
-    try:
-        lang_file_path = get_resource_path(f"lang/{lang_code.lower()}.json")
-        with open(lang_file_path, 'r', encoding='utf-8') as f: LANG_STRINGS = json.load(f)
-    except FileNotFoundError:
-        lang_file_path = get_resource_path("lang/en.json")
-        with open(lang_file_path, 'r', encoding='utf-8') as f: LANG_STRINGS = json.load(f)
+# --- Doğrulama ---------------------------------------------------------------------------------
+
+def coerce(key, value):
+    """Değeri şemadaki türe çevirir ve sınırlar. Çevrilemezse ValueError."""
+    field = SCHEMA[key]
+    default = field.default
+    if isinstance(default, bool):
+        if isinstance(value, str):
+            low = value.strip().lower()
+            if low not in configparser.ConfigParser.BOOLEAN_STATES:
+                raise ValueError(key)
+            return configparser.ConfigParser.BOOLEAN_STATES[low]
+        return bool(value)
+    if isinstance(default, (int, float)):
+        number = float(str(value).strip().replace(',', '.'))
+        if number != number or number in (float('inf'), float('-inf')):
+            raise ValueError(key)
+        if field.lo is not None:
+            number = max(field.lo, number)
+        if field.hi is not None:
+            number = min(field.hi, number)
+        return int(round(number)) if isinstance(default, int) else float(number)
+    if value is None:
+        raise ValueError(key)
+    text = str(value)
+    if field.choices and text not in field.choices:
+        raise ValueError(key)
+    return text
+
+
+def coerce_all(values):
+    """Bilinen ve geçerli anahtarları döndürür; diğerlerini sessizce eler."""
+    result = {}
+    for key, value in values.items():
+        if key in SCHEMA:
+            try:
+                result[key] = coerce(key, value)
+            except (ValueError, TypeError):
+                pass
+    return result
+
+
+# --- Okuma / yazma -----------------------------------------------------------------------------
+
+def _encode(value):
+    return value.replace('\\', '\\\\').replace('\r', '').replace('\n', '\\n')
+
+
+def _decode(value):
+    return re.sub(r'\\(.)', lambda m: {'n': '\n', '\\': '\\'}.get(m.group(1), m.group(0)), value)
+
+
+_MULTILINE = {'kaynak_duzeltmeleri', 'ceviri_duzeltmeleri'}
+
 
 def save_settings():
-    config['Genel'] = {'tesseract_yolu': SETTINGS['tesseract_yolu'], 'api_anahtari': SETTINGS['api_anahtari'], 'arayuz_dili': SETTINGS['arayuz_dili'], 'hedef_dil': SETTINGS['hedef_dil'], 'baslangicta_baslat': str(SETTINGS['baslangicta_baslat']), 'ceviri_servis': SETTINGS['ceviri_servis'], 'baglam_satir_sayisi': str(SETTINGS.get('baglam_satir_sayisi', 2))}
-    config['Bolge'] = {'top': str(SETTINGS['top']), 'left': str(SETTINGS['left']), 'width': str(SETTINGS['width']), 'height': str(SETTINGS['height'])}
-    config['OCR'] = {'isleme_modu': SETTINGS['isleme_modu'], 'esik_degeri': str(SETTINGS['esik_degeri']), 'otomatik_ters_cevirme': str(SETTINGS['otomatik_ters_cevirme']), 'otomatik_ters_cevirme_esigi': str(SETTINGS['otomatik_ters_cevirme_esigi']), 'renk_alt_sinir_h': str(SETTINGS['renk_alt_sinir_h']), 'renk_alt_sinir_s': str(SETTINGS['renk_alt_sinir_s']), 'renk_alt_sinir_v': str(SETTINGS['renk_alt_sinir_v']), 'renk_ust_sinir_h': str(SETTINGS['renk_ust_sinir_h']), 'renk_ust_sinir_s': str(SETTINGS['renk_ust_sinir_s']), 'renk_ust_sinir_v': str(SETTINGS['renk_ust_sinir_v'])}
-    config['Arayuz'] = {
-        'font_ailesi': SETTINGS['font_ailesi'], 'font_boyutu': str(SETTINGS['font_boyutu']),
-        'font_kalin': str(SETTINGS['font_kalin']), 'font_italik': str(SETTINGS['font_italik']), 'font_alti_cizili': str(SETTINGS['font_alti_cizili']),
-        'font_rengi': SETTINGS['font_rengi'], 'arka_plan_rengi': SETTINGS['arka_plan_rengi'], 'seffaflik': str(SETTINGS['seffaflik']),
-        'ekran_ust_bosluk': str(SETTINGS['ekran_ust_bosluk']), 'kontrol_araligi': str(SETTINGS['kontrol_araligi']),
-        'ceviri_omru': str(SETTINGS['ceviri_omru']), 'kaynak_metin_benzerlik_esigi': str(SETTINGS['kaynak_metin_benzerlik_esigi']),
-        'kaynak_metin_min_uzunluk': str(SETTINGS['kaynak_metin_min_uzunluk']), 'tarama_arkaplan_opaklik': str(SETTINGS['tarama_arkaplan_opaklik'])
-    }
-    config['Kisayollar'] = {'alan_sec': SETTINGS['alan_sec'], 'durdur_devam_et': SETTINGS['durdur_devam_et'], 'programi_kapat': SETTINGS['programi_kapat']}
-    with open(CONFIG_FILE, 'w', encoding='utf-8') as configfile: config.write(configfile)
+    """Ayarları önce geçici dosyaya yazar, sonra yerine koyar (yarım kalan yazma dosyayı bozmaz)."""
+    with _save_lock:
+        for key, field in SCHEMA.items():
+            if not config.has_section(field.section):
+                config.add_section(field.section)
+            value = SETTINGS.get(key, field.default)
+            text = _encode(value) if key in _MULTILINE else str(value).replace('\n', ' ')
+            config.set(field.section, key, text)
+        config.remove_option('Genel', PROTECTED_KEY)
+        if SETTINGS.get('anahtari_koru') and SETTINGS.get('api_anahtari'):
+            from core.winapi import dpapi_protect
+            protected = dpapi_protect(SETTINGS['api_anahtari'])
+            if protected:
+                config.set('Genel', 'api_anahtari', '')
+                config.set('Genel', PROTECTED_KEY, protected)
+        temp = CONFIG_FILE + '.tmp'
+        with open(temp, 'w', encoding='utf-8') as f:
+            config.write(f)
+        os.replace(temp, CONFIG_FILE)
 
-def export_settings(file_path):
-    """Ayarları JSON dosyasına export eder (API anahtarı dosyaya yazılmaz)"""
-    try:
-        disa_aktarilan = {k: v for k, v in SETTINGS.items() if k != 'api_anahtari'}
-        with open(file_path, 'w', encoding='utf-8') as f:
-            json.dump(disa_aktarilan, f, indent=2, ensure_ascii=False)
-        return True, None
-    except Exception as e:
-        return False, str(e)
-
-def import_settings(file_path):
-    """Ayarları JSON dosyasından import eder"""
-    try:
-        with open(file_path, 'r', encoding='utf-8') as f:
-            imported_settings = json.load(f)
-
-        # Import edilen ayarları mevcut ayarlarla birleştir
-        global SETTINGS
-        SETTINGS.update(imported_settings)
-
-        # Config dosyasını güncelle
-        save_settings()
-
-        # Arayüz dilini yeniden yükle
-        load_interface_language(SETTINGS['arayuz_dili'])
-
-        return True, None
-    except Exception as e:
-        return False, str(e)
-
-def reset_to_defaults():
-    """Ayarları varsayılan değerlere sıfırlar"""
-    try:
-        global SETTINGS, config
-        # Varsayılan ayarları yükle
-        SETTINGS = {
-            'tesseract_yolu': '', 'api_anahtari': '',
-            'baslangicta_baslat': True, 'arayuz_dili': 'TR',
-            'hedef_dil': 'TR', 'ceviri_servis': 'deepl', 'baglam_satir_sayisi': 2,
-            'top': 0, 'left': 0, 'width': 0, 'height': 0,
-            'isleme_modu': 'renk_filtresi', 'esik_degeri': 150,
-            'otomatik_ters_cevirme': True, 'otomatik_ters_cevirme_esigi': 127,
-            'renk_alt_sinir_h': 0, 'renk_alt_sinir_s': 0, 'renk_alt_sinir_v': 180,
-            'renk_ust_sinir_h': 180, 'renk_ust_sinir_s': 30, 'renk_ust_sinir_v': 255,
-            'font_ailesi': 'Arial',
-            'font_boyutu': 20,
-            'font_kalin': True,
-            'font_italik': False,
-            'font_alti_cizili': False,
-            'font_rengi': 'white', 'arka_plan_rengi': 'black',
-            'seffaflik': 0.7, 'ekran_ust_bosluk': 30, 'kontrol_araligi': 0.25,
-            'ceviri_omru': 3.0, 'kaynak_metin_benzerlik_esigi': 0.8, 'kaynak_metin_min_uzunluk': 3,
-            'tarama_arkaplan_opaklik': 0.55,
-            'alan_sec': 'f8', 'durdur_devam_et': 'f9', 'programi_kapat': 'f10'
-        }
-
-        # Config dosyasını varsayılan değerlerle yeniden oluştur
-        save_settings()
-
-        # Arayüz dilini yeniden yükle
-        load_interface_language(SETTINGS['arayuz_dili'])
-
-        return True, None
-    except Exception as e:
-        return False, str(e)
 
 def load_settings():
-    global SUPPORTED_TARGET_LANGUAGES, SUPPORTED_INTERFACE_LANGUAGES, SETTINGS, config
-    with open(get_resource_path('target_languages.json'), 'r', encoding='utf-8') as f: SUPPORTED_TARGET_LANGUAGES = json.load(f)
-    with open(get_resource_path('interface_languages.json'), 'r', encoding='utf-8') as f: SUPPORTED_INTERFACE_LANGUAGES = json.load(f)
-    if not os.path.exists(CONFIG_FILE):
-        config['Genel'] = {'tesseract_yolu': '', 'api_anahtari': '', 'arayuz_dili': 'TR', 'hedef_dil': 'TR', 'baslangicta_baslat': 'True', 'ceviri_servis': 'deepl', 'baglam_satir_sayisi': '2'}
-        config['Bolge'] = {'top': '0', 'left': '0', 'width': '0', 'height': '0'}
-        config['OCR'] = {'isleme_modu': 'renk_filtresi', 'esik_degeri': '150', 'otomatik_ters_cevirme': 'True', 'otomatik_ters_cevirme_esigi': '127', 'renk_alt_sinir_h': '0', 'renk_alt_sinir_s': '0', 'renk_alt_sinir_v': '180', 'renk_ust_sinir_h': '180', 'renk_ust_sinir_s': '30', 'renk_ust_sinir_v': '255'}
-        config['Arayuz'] = {
-            'font_ailesi': 'Arial', 'font_boyutu': '20', 'font_kalin': 'True', 'font_italik': 'False', 'font_alti_cizili': 'False',
-            'font_rengi': 'white', 'arka_plan_rengi': 'black', 'seffaflik': '0.7',
-            'ekran_ust_bosluk': '30', 'kontrol_araligi': '0.25', 'ceviri_omru': '3.0',
-            'kaynak_metin_benzerlik_esigi': '0.8', 'kaynak_metin_min_uzunluk': '3', 'tarama_arkaplan_opaklik': '0.55'
-        }
-        config['Kisayollar'] = {'alan_sec': 'f8', 'durdur_devam_et': 'f9', 'programi_kapat': 'f10'}
-        with open(CONFIG_FILE, 'w', encoding='utf-8') as configfile: config.write(configfile)
-    config.read(CONFIG_FILE, encoding='utf-8')
-    SETTINGS = {
-        'tesseract_yolu': config.get('Genel', 'tesseract_yolu', fallback=''), 'api_anahtari': config.get('Genel', 'api_anahtari', fallback=''),
-        'baslangicta_baslat': config.getboolean('Genel', 'baslangicta_baslat', fallback=True), 'arayuz_dili': config.get('Genel', 'arayuz_dili', fallback='TR'),
-        'hedef_dil': config.get('Genel', 'hedef_dil', fallback='TR'), 'ceviri_servis': config.get('Genel', 'ceviri_servis', fallback='deepl'), 'baglam_satir_sayisi': config.getint('Genel', 'baglam_satir_sayisi', fallback=2),
-        'top': config.getint('Bolge', 'top', fallback=0), 'left': config.getint('Bolge', 'left', fallback=0), 'width': config.getint('Bolge', 'width', fallback=0), 'height': config.getint('Bolge', 'height', fallback=0),
-        'isleme_modu': config.get('OCR', 'isleme_modu', fallback='renk_filtresi'), 'esik_degeri': config.getint('OCR', 'esik_degeri', fallback=150),
-        'otomatik_ters_cevirme': config.getboolean('OCR', 'otomatik_ters_cevirme', fallback=True), 'otomatik_ters_cevirme_esigi': config.getint('OCR', 'otomatik_ters_cevirme_esigi', fallback=127),
-        'renk_alt_sinir_h': config.getint('OCR', 'renk_alt_sinir_h', fallback=0), 'renk_alt_sinir_s': config.getint('OCR', 'renk_alt_sinir_s', fallback=0), 'renk_alt_sinir_v': config.getint('OCR', 'renk_alt_sinir_v', fallback=180),
-        'renk_ust_sinir_h': config.getint('OCR', 'renk_ust_sinir_h', fallback=180), 'renk_ust_sinir_s': config.getint('OCR', 'renk_ust_sinir_s', fallback=30), 'renk_ust_sinir_v': config.getint('OCR', 'renk_ust_sinir_v', fallback=255),
-        'font_ailesi': config.get('Arayuz', 'font_ailesi', fallback='Arial'),
-        'font_boyutu': config.getint('Arayuz', 'font_boyutu', fallback=20),
-        'font_kalin': config.getboolean('Arayuz', 'font_kalin', fallback=True),
-        'font_italik': config.getboolean('Arayuz', 'font_italik', fallback=False),
-        'font_alti_cizili': config.getboolean('Arayuz', 'font_alti_cizili', fallback=False),
-        'font_rengi': config.get('Arayuz', 'font_rengi', fallback='white'), 'arka_plan_rengi': config.get('Arayuz', 'arka_plan_rengi', fallback='black'),
-        'seffaflik': config.getfloat('Arayuz', 'seffaflik', fallback=0.7), 'ekran_ust_bosluk': config.getint('Arayuz', 'ekran_ust_bosluk', fallback=30), 'kontrol_araligi': config.getfloat('Arayuz', 'kontrol_araligi', fallback=0.25),
-        'ceviri_omru': config.getfloat('Arayuz', 'ceviri_omru', fallback=3.0), 'kaynak_metin_benzerlik_esigi': config.getfloat('Arayuz', 'kaynak_metin_benzerlik_esigi', fallback=0.8), 'kaynak_metin_min_uzunluk': config.getint('Arayuz', 'kaynak_metin_min_uzunluk', fallback=3),
-        'tarama_arkaplan_opaklik': config.getfloat('Arayuz', 'tarama_arkaplan_opaklik', fallback=0.55),
-        'alan_sec': config.get('Kisayollar', 'alan_sec', fallback='f8'), 'durdur_devam_et': config.get('Kisayollar', 'durdur_devam_et', fallback='f9'), 'programi_kapat': config.get('Kisayollar', 'programi_kapat', fallback='f10')
-    }
+    """config.ini'yi okur. İlk çalıştırmada (dosya yoksa) True döndürür."""
+    SUPPORTED_TARGET_LANGUAGES.clear()
+    SUPPORTED_TARGET_LANGUAGES.update(_read_json('target_languages.json'))
+    SUPPORTED_INTERFACE_LANGUAGES.clear()
+    SUPPORTED_INTERFACE_LANGUAGES.update(_read_json('interface_languages.json'))
+    first_run = not os.path.exists(CONFIG_FILE)
+    config.clear()
+    if not first_run:
+        try:
+            config.read(CONFIG_FILE, encoding='utf-8-sig')
+        except (configparser.Error, UnicodeDecodeError):
+            # Bozuk dosya silinmez; yanına alınır ve varsayılanlarla devam edilir.
+            os.replace(CONFIG_FILE, CONFIG_FILE + '.bozuk')
+            config.clear()
+            first_run = True
+    raw = {k: config.get(f.section, k) for k, f in SCHEMA.items() if config.has_option(f.section, k)}
+    for key in _MULTILINE & raw.keys():
+        raw[key] = _decode(raw[key])
+    SETTINGS.clear()
+    SETTINGS.update(DEFAULTS)
+    SETTINGS.update(coerce_all(raw))
+    if config.has_option('Genel', PROTECTED_KEY):
+        from core.winapi import dpapi_unprotect
+        SETTINGS['api_anahtari'] = dpapi_unprotect(config.get('Genel', PROTECTED_KEY)) or ''
     load_interface_language(SETTINGS['arayuz_dili'])
+    if first_run:
+        save_settings()
+    return first_run
 
-load_settings()
+
+# --- İçe / dışa aktarma, sıfırlama ---------------------------------------------------------------
+
+def export_settings(file_path):
+    """Ayarları JSON dosyasına yazar (API anahtarı yazılmaz)."""
+    try:
+        with open(file_path, 'w', encoding='utf-8') as f:
+            json.dump({k: v for k, v in SETTINGS.items() if k != 'api_anahtari'}, f, indent=2, ensure_ascii=False)
+        return True, None
+    except Exception as e:
+        return False, str(e)
+
+
+def import_settings(file_path):
+    """JSON dosyasındaki geçerli ayarları uygular; bilinmeyen/geçersiz değerler alınmaz."""
+    try:
+        with open(file_path, 'r', encoding='utf-8') as f:
+            data = json.load(f)
+        if not isinstance(data, dict):
+            raise ValueError('JSON')
+        valid = coerce_all(data)
+        if not valid.get('api_anahtari'):
+            valid.pop('api_anahtari', None)
+        SETTINGS.update(valid)
+        save_settings()
+        load_interface_language(SETTINGS['arayuz_dili'])
+        return True, None
+    except Exception as e:
+        return False, str(e)
+
+
+def reset_to_defaults():
+    try:
+        SETTINGS.update(DEFAULTS)
+        save_settings()
+        load_interface_language(SETTINGS['arayuz_dili'])
+        return True, None
+    except Exception as e:
+        return False, str(e)
+
+
+# --- Profiller -----------------------------------------------------------------------------------
+
+def _profile_path(name):
+    safe = re.sub(r'[<>:"/\\|?*\x00-\x1f]', '_', name).strip(' .')
+    if not safe:
+        raise ValueError('profil adı')
+    return os.path.join(PROFILE_DIR, safe + '.json')
+
+
+def list_profiles():
+    try:
+        return sorted(f[:-5] for f in os.listdir(PROFILE_DIR) if f.endswith('.json'))
+    except FileNotFoundError:
+        return []
+
+
+def save_profile(name):
+    path = _profile_path(name)
+    os.makedirs(PROFILE_DIR, exist_ok=True)
+    with open(path, 'w', encoding='utf-8') as f:
+        json.dump({k: v for k, v in SETTINGS.items() if k not in NOT_IN_PROFILE}, f, indent=2, ensure_ascii=False)
+    return os.path.basename(path)[:-5]
+
+
+def load_profile(name):
+    with open(_profile_path(name), 'r', encoding='utf-8') as f:
+        data = coerce_all(json.load(f))
+    SETTINGS.update({k: v for k, v in data.items() if k not in NOT_IN_PROFILE})
+    save_settings()
+
+
+def delete_profile(name):
+    os.remove(_profile_path(name))
+
+
+FIRST_RUN = load_settings()

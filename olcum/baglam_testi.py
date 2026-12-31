@@ -29,7 +29,7 @@ if not KEY:
     print("c) ATLANDI: config.ini içinde API anahtarı yok")
 else:
     try:
-        tr = deepl.Translator(KEY)
+        tr = (getattr(deepl, 'Translator', None) or deepl.DeepLClient)(KEY)  # deepl 1.x / 2.x
         sade = tr.translate_text(CUMLE, target_lang=HEDEF).text
         baglamli = tr.translate_text(CUMLE, target_lang=HEDEF, context=BAGLAM).text
         print(f"c) Bağlamsız : {sade}")

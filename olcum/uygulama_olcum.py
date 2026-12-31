@@ -83,18 +83,22 @@ def _olcen_ocr(*k, **kw):
     return r
 pytesseract.image_to_data = _olcen_ocr
 pytesseract.pytesseract.subprocess.Popen = ob._OlcenPopen
-_cev = deepl.Translator.translate_text
+# deepl 2.x sınıfın adını değiştirdi; betik iki sürümle de çalışır
+_Istemci = getattr(deepl, "Translator", None) or deepl.DeepLClient
+_cev = _Istemci.translate_text
 def _olcen_ceviri(self, *k, **kw):
     t = time.perf_counter(); r = _cev(self, *k, **kw)
     if OLC["acik"]: OLC["ceviri"].append(time.perf_counter() - t)
     return r
-deepl.Translator.translate_text = _olcen_ceviri
+_Istemci.translate_text = _olcen_ceviri
 
 os.chdir(KOK)
 from config_manager import SETTINGS
 x, y, w, h = (int(v) for v in a.bolge.split(","))
 SETTINGS.update(left=x, top=y, width=w, height=h, baslangicta_baslat=True, kontrol_araligi=a.aralik,
-                isleme_modu="renk_filtresi", ceviri_servis="deepl")
+                isleme_modu="renk_filtresi", ceviri_servis="deepl",
+                # 1.x ile aynı işi ölçer: her taramada tesseract.exe. 2.x'in hızlı yolu uctan_uca_olcum.py ile ölçülür.
+                ocr_motoru="pytesseract", degismeyen_kareyi_atla=False, tepside_baslat=True)
 
 
 def olcum():
