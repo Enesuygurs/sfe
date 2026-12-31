@@ -1,9 +1,8 @@
-opencv-python
-pytesseract
-deepl>=1.16.1,<2
-googletrans==4.0.0rc1
-keyboard
-pystray
-Pillow
-mss
-ttkthemes
+opencv-python>=4.10
+numpy>=1.26
+pytesseract>=0.3.13
+deepl>=1.18,<3
+requests>=2.32
+keyboard>=0.13.5
+PySide6-Essentials>=6.8,<7
+mss>=9

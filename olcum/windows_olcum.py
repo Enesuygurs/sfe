@@ -81,7 +81,7 @@ DIZILER = [
 def deepl_testleri():
     import deepl
     if not KEY: raise RuntimeError('config.ini içinde DeepL API anahtarı yok')
-    tr = deepl.Translator(KEY)
+    tr = (getattr(deepl, 'Translator', None) or deepl.DeepLClient)(KEY)  # deepl 1.x / 2.x
     tr.translate_text('Hello.', target_lang=HEDEF)  # ısınma (bağlantı kurulumu)
     cumleler = [d[-1] for d in DIZILER] + [d[0] for d in DIZILER]
     baglamsiz, baglamli, karsilastirma = [], [], []

@@ -208,3 +208,9 @@ __marimo__/
 
 # Custom Ignore List
 config.ini
+config.ini.tmp
+config.ini.bozuk
+profiller/
+tessdata/
+ceviri_onbellek.db*
+desktop.ini
