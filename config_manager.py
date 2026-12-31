@@ -12,7 +12,7 @@ import threading
 from dataclasses import dataclass
 from typing import Any, Optional, Tuple
 
-APP_VERSION = '2.1.0'
+APP_VERSION = '2.1.1'
 
 
 def _app_dir():

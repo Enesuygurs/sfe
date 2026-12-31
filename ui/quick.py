@@ -28,14 +28,16 @@ class QuickCard(QWidget):
         self.save = button(get_lang('profiles_save'), on_save, 'primary', 'plus')
         self.save.setVisible(False)
         self._savable = bool(on_save)
-        inner = QWidget(objectName='column')
+        inner = QWidget(objectName='plain')
         inner.setLayout(row_layout(self.text, self.source, vertical=True, spacing=8, margins=(0, 0, 6, 0)))
         self.scroll = QScrollArea(widgetResizable=True)
         self.scroll.setWidget(inner)
+        self.scroll.viewport().setAutoFillBackground(False)
+        inner.setAutoFillBackground(False)  # setWidget açar; kartın rengi görünsün
         self.scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        frame = QFrame(objectName='card')
-        frame.setLayout(row_layout(self.scroll, row_layout(None, self.copy, self.save), vertical=True, spacing=10, margins=(18, 16, 14, 14)))
-        self.setLayout(row_layout(frame))
+        self.frame = QFrame(objectName='card')
+        self.frame.setLayout(row_layout(self.scroll, row_layout(None, self.copy, self.save), vertical=True, spacing=10, margins=(18, 16, 14, 14)))
+        self.setLayout(row_layout(self.frame))
         self._fit()
         self.show()
         exclude_from_capture(int(self.winId()))
@@ -61,11 +63,17 @@ class QuickCard(QWidget):
 
     def _fit(self):
         width = min(max(WIDTH, self.area.width()), 720, self.room.width() - 24)
-        inner = self.scroll.widget()
-        height = inner.layout().totalHeightForWidth(width - 40) if inner.layout().hasHeightForWidth() else inner.sizeHint().height()
-        self.scroll.setFixedHeight(min(max(28, height + 4), self.room.height() // 2))
+        # Satırlar doğrudan ölçülür: düzen, yeni görünen satırı hemen hesaba katmıyor
+        shown = [item for item in (self.text, self.source) if not item.isHidden()]
+        height = sum(item.heightForWidth(width - 38) for item in shown) + 8 * (len(shown) - 1)
+        limit = self.room.height() // 2
+        self.scroll.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded if height > limit else Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.scroll.widget().setFixedHeight(height)  # verilmezse metni dar varsayıp fazla yer ayırıyor
+        self.scroll.setFixedHeight(min(height, limit))
         self.setFixedWidth(width)
-        self.adjustSize()
+        for part in (self.frame, self):  # adjustSize kartı küçültmüyor
+            part.layout().activate()
+        self.setFixedHeight(self.sizeHint().height())
         x = self.area.center().x() - width // 2
         y = self.area.bottom() + 10
         if y + self.height() > self.room.bottom():
