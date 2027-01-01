@@ -3,7 +3,7 @@ from PySide6.QtCore import (QEasingCurve, QEvent, QPoint, QPointF, QPropertyAnim
                             Signal)
 from PySide6.QtGui import QColor, QLinearGradient, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import (QAbstractButton, QAbstractSpinBox, QButtonGroup, QComboBox, QDoubleSpinBox, QFrame, QHBoxLayout,
-                               QLabel, QLineEdit, QListView, QPushButton, QSizePolicy, QSlider, QVBoxLayout, QWidget)
+                               QLabel, QLineEdit, QListView, QPlainTextEdit, QPushButton, QSizePolicy, QSlider, QVBoxLayout, QWidget)
 
 from config_manager import get_lang
 from .icons import icon, pixmap
@@ -750,16 +750,22 @@ class Toast(QFrame):
 class Confirm(QWidget):
     """Pencerenin içinde açılan onay kutusu. Esc vazgeçer."""
 
-    def __init__(self, parent, title, body, action, on_accept, danger=True):
+    def __init__(self, parent, title, body, action, on_accept, danger=True, content=''):
+        """content: kutuda gösterilecek uzun metin (salt okunur)."""
         super().__init__(parent)
         self.on_accept = on_accept
         card = QFrame(objectName='popover')
-        card.setFixedWidth(400)
+        card.setFixedWidth(560 if content else 400)
         self.cancel = button(get_lang('settings_button_cancel'), self.close)
         self.accept = button(action, self._accept, 'danger' if danger else 'primary')
         actions = row_layout(None, self.cancel, self.accept)
         parts = [label(title, px=17, weight=600, wrap=True)] + ([label(body, 'muted', wrap=True)] if body else [])
         layout = row_layout(*parts, vertical=True, spacing=8, margins=(24, 22, 24, 20))
+        if content:
+            view = QPlainTextEdit(content, readOnly=True)
+            view.setFixedHeight(240)
+            layout.addSpacing(6)
+            layout.addWidget(view)
         layout.addSpacing(12)
         layout.addLayout(actions)
         card.setLayout(layout)

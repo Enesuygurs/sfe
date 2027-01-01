@@ -74,7 +74,7 @@ def main():
     if not acquire_single_instance():
         ctypes.windll.user32.MessageBoxW(None, get_lang('already_running'), get_lang('app_title'), 0x40)
         return
-    setup_logging(cfg.DATA_DIR, lambda: [SETTINGS.get(k) for k in cfg.SECRET_KEYS], SETTINGS['ayrintili_gunluk'])
+    setup_logging(cfg.DATA_DIR, lambda: [SETTINGS.get(k) for k in cfg.SECRET_KEYS])
     App().run()
     logging.shutdown()
     if sys.stdout:

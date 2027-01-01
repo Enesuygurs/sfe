@@ -85,7 +85,8 @@ def main():
     for source, target in collect_data_files('rapidocr_onnxruntime'):
         args.append(f'--add-data={source}{os.pathsep}{target}')
     args += ['--hidden-import=dxcam', '--hidden-import=rapidocr_onnxruntime', '--hidden-import=sherpa_onnx', '--hidden-import=soundcard',
-             '--hidden-import=comtypes.client', '--collect-binaries=sherpa_onnx', '--collect-data=soundcard']
+             '--hidden-import=comtypes.client', '--collect-binaries=sherpa_onnx', '--collect-data=soundcard',
+             '--hidden-import=py3langid', '--collect-data=py3langid']
     PyInstaller.__main__.run(args)
     inside = os.path.join(out, 'SFE', '_internal')
     from core.winapi import find_tesseract

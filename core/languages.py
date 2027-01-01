@@ -4,7 +4,7 @@ import shutil
 
 import requests
 
-# Tesseract kodu -> (ad, DeepL kaynak kodu, Google/LibreTranslate kodu)
+# Tesseract kodu -> (ad, DeepL kaynak kodu, Google kodu)
 SOURCE_LANGUAGES = {
     'eng': ('English', 'EN', 'en'),
     'tur': ('Türkçe', 'TR', 'tr'),
@@ -25,17 +25,12 @@ SOURCE_LANGUAGES = {
 }
 _GOOGLE_TARGET = {'ZH-HANS': 'zh-CN', 'ZH-HANT': 'zh-TW', 'EN-US': 'en', 'EN-GB': 'en', 'PT-BR': 'pt', 'PT-PT': 'pt-PT',
                   'NB': 'no', 'HE': 'iw'}
-_LIBRE_TARGET = {'ZH-HANS': 'zh-Hans', 'ZH-HANT': 'zh-Hant', 'EN-US': 'en', 'EN-GB': 'en', 'PT-BR': 'pt-BR', 'PT-PT': 'pt'}
 _SYSTEM_TESSDATA = os.environ.get('TESSDATA_PREFIX')  # program değiştirmeden önceki değer
 TESSDATA_URL = 'https://github.com/tesseract-ocr/tessdata_fast/raw/main/{lang}.traineddata'
 
 
 def google_target(code):
     return _GOOGLE_TARGET.get(code, code.lower())
-
-
-def libre_target(code):
-    return _LIBRE_TARGET.get(code, code.lower())
 
 
 def same_language(source, target):

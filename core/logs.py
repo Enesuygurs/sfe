@@ -24,8 +24,9 @@ class SecretFilter(logging.Filter):
         return True
 
 
-def setup_logging(data_dir, get_secrets, verbose=False):
+def setup_logging(data_dir, get_secrets):
     root = logging.getLogger('sfe')
+    root.setLevel(logging.INFO)
     for handler in root.handlers[:]:
         root.removeHandler(handler)
         handler.close()
@@ -43,8 +44,3 @@ def setup_logging(data_dir, get_secrets, verbose=False):
         handler.setFormatter(formatter)
         handler.addFilter(SecretFilter(get_secrets))
         root.addHandler(handler)
-    set_verbose(verbose)
-
-
-def set_verbose(verbose):
-    logging.getLogger('sfe').setLevel(logging.DEBUG if verbose else logging.INFO)

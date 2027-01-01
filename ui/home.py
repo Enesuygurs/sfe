@@ -12,6 +12,7 @@ from PySide6.QtWidgets import QSizePolicy, QWidget
 import config_manager as cfg
 from config_manager import SETTINGS, get_lang
 from core import imaging, listen, rapid
+from core.speakers import name_length
 from .form import SERVICE_NAMES, Page
 from .icons import icon, pixmap
 from .pages import Stage, source_options, to_pixmap
@@ -56,6 +57,16 @@ def word_links(text):
                    for i, p in enumerate(parts))
 
 
+def named_html(event):
+    """Konuşanın adı vurgu rengiyle, çeviri düz."""
+    lines = []
+    for line in event['text'].split('\n'):
+        n = name_length(line, event['names'])
+        name = f'<span style="color:{C.accent_text}">{html.escape(line[:n])}</span>' if n else ''
+        lines.append(name + html.escape(line[n:]))
+    return '<br>'.join(lines)
+
+
 class HomePage(Page):
     title = 'nav_home'
 
@@ -79,7 +90,6 @@ class HomePage(Page):
         self.keycap = KeyCaps()
         self.area_button = button(get_lang('home_change_area'), self.app.select_area, name='area')
         self.find_button = button(get_lang('find_area'), self.app.find_area, 'ghost', 'search')
-        self.find_button.setVisible(rapid.installed())
         self.stats = label('', 'muted', 12)
         actions = row_layout(self.toggle, self.keycap, self.area_button, self.find_button, None, spacing=10)
         layout = row_layout(self.stage, vertical=True, spacing=0, margins=(12, 12, 12, 16))
@@ -133,7 +143,7 @@ class HomePage(Page):
         return self.app.notice
 
     def update_state(self):
-        paused, region = self.app.pipeline.paused, self.app.can_run()
+        paused, region, auto = self.app.pipeline.paused, self.app.can_run(), self.app.auto_area()
         problem = self.problem()
         if self.banner:
             self.banner.deleteLater()
@@ -144,10 +154,11 @@ class HomePage(Page):
         self.toggle.setText(get_lang('home_start' if paused else 'menu_pause'))
         self.toggle.setIcon(icon('play' if paused else 'pause', C.accent_ink, gap=5))
         self.toggle.setVisible(region)
-        self.area_button.setText(get_lang('home_change_area' if region else 'menu_select_area'))
+        self.area_button.setText(get_lang('home_pick_area' if auto else 'home_change_area' if region else 'menu_select_area'))
         self.area_button.setProperty('kind', '' if region else 'primary')
         self.area_button.setIcon(icon('area', C.text if region else C.accent_ink, gap=5))
         self.area_button.style().polish(self.area_button)
+        self.find_button.setVisible(rapid.installed() and not auto)
         self.keycap.set(SETTINGS['durdur_devam_et' if region else 'alan_sec'])
         if paused:
             self.app.last_event = None
@@ -166,13 +177,16 @@ class HomePage(Page):
     def _show_texts(self):
         paused, region = self.app.pipeline.paused, self.app.can_run()
         last = self.app.last_event
-        self.state.setText(get_lang('home_paused' if paused else 'home_running') if region else get_lang('home_no_region'))
+        seeking = self.app.auto_area() and not SETTINGS['sesten_cevir'] and not imaging.region_valid(SETTINGS)
+        self.state.setText(get_lang('home_no_region' if not region else 'home_paused' if paused else 'home_seeking' if seeking else 'home_running'))
         self.state.setProperty('tone', 'muted' if paused else 'accent')
         self.state.style().polish(self.state)
         self.source.setText(word_links(last['source']) if last else '')
         self.source.setVisible(bool(last))
-        self.translation.setText(last['text'] if last else
-                                 get_lang('home_no_region_desc' if not region else 'home_ready' if paused else 'home_listening' if SETTINGS['sesten_cevir'] else 'home_waiting'))
+        named = bool(last and last.get('names'))
+        self.translation.setTextFormat(Qt.TextFormat.RichText if named else Qt.TextFormat.PlainText)
+        self.translation.setText(named_html(last) if named else last['text'] if last else
+                                 get_lang('home_no_region_desc' if not region else 'home_auto_ready' if paused and seeking else 'home_seeking_desc' if seeking else 'home_ready' if paused else 'home_listening' if SETTINGS['sesten_cevir'] else 'home_waiting'))
         self.translation.setFont(font(23, 600, True) if last else font(16, 400))
 
     def _word_clicked(self, link):
@@ -208,7 +222,7 @@ class HomePage(Page):
             except Exception:  # ekran kilitli ya da çözünürlük değişiyor
                 self.stage.show_image(None)
         else:
-            self.stage.show_image(None, get_lang('home_no_region'))
+            self.stage.show_image(None, get_lang('home_auto_area' if self.app.auto_area() else 'home_no_region'))
         self._show_stats()
         self._show_recent()
 
@@ -218,6 +232,8 @@ class HomePage(Page):
             parts.append(get_lang('stat_read', ms=round(result.ms), confidence=round(result.confidence)))
             last = self.app.last_event
             if last:
+                if last.get('service') not in (None, SETTINGS['ceviri_servis']):
+                    parts.append(SERVICE_NAMES[last['service']])  # öbür hizmete geçildi
                 parts.append(get_lang('stat_cached') if last.get('cached') else
                              get_lang('stat_translated', ms=round(last.get('ms', 0))))
         self.stats.setText('   ·   '.join(parts))

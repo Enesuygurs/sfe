@@ -13,10 +13,9 @@ from PySide6.QtWidgets import QApplication, QMenu, QSystemTrayIcon
 
 import config_manager as cfg
 from config_manager import SETTINGS, extra_regions, get_lang, pack_regions
-from core import capture, finder, listen
+from core import capture, finder, listen, rapid
 from core.imaging import region_valid
-from core.languages import installed_languages
-from core.logs import set_verbose
+from core.languages import SOURCE_LANGUAGES, download_language, installed_languages
 from core.ocr import OcrError, Reader
 from core.pipeline import Pipeline
 from core.speech import Speaker
@@ -28,7 +27,7 @@ from core.winapi import exclusive_fullscreen, foreground_exe
 from core.words import WordBook
 from ui.icons import logo_icon
 from ui.pages import Worker
-from ui.overlay import RegionIndicator, TranslationOverlay, monitor_for, monitors, screen_for
+from ui.overlay import TranslationOverlay, monitor_for, monitors, screen_for
 from ui.quick import QuickCard
 from ui.selector import AreaSelector
 from ui.theme import apply_theme
@@ -42,7 +41,7 @@ ERROR_REPEAT = 10  # aynı hata bu süre içinde yeniden gösterilmez (s)
 # Yalnızca görünümü etkileyenler: değişince okunan metin ve bağlam sıfırlanmaz
 LOOK_KEYS = {k for k, f in cfg.SCHEMA.items() if f.section in ('Arayuz', 'Kisayollar', 'Ses')} - {
     'kontrol_araligi', 'kaynak_metin_benzerlik_esigi', 'akilli_benzerlik', 'kaynak_metin_min_uzunluk'}
-LOOK_KEYS |= {'tema', 'arayuz_dili', 'gecmis_boyutu', 'ayrintili_gunluk', 'baslangicta_baslat', 'tepside_baslat', 'anahtari_koru',
+LOOK_KEYS |= {'tema', 'arayuz_dili', 'gecmis_boyutu', 'baslangicta_baslat', 'tepside_baslat', 'anahtari_koru',
               'otomatik_profil', 'guncelleme_denetle'}
 
 
@@ -112,21 +111,19 @@ class ExtraArea:
         place = SETTINGS['konum_modu']
         self.settings = ChainMap({**region, 'isleme_modu': 'otomatik', 'konum_modu': 'bolge_ustu' if place == 'serbest' else place}, SETTINGS)
         self.reader = Reader(cfg.DATA_DIR)
-        self.overlay, self.indicator = TranslationOverlay(self.settings), RegionIndicator(self.settings)
+        self.overlay = TranslationOverlay(self.settings)
         self.pipeline = Pipeline(self.settings, self.reader, app.translator, app.history,
                                  lambda event: app.post({**event, 'area': number}), channel=number)
         self.pipeline.start()
 
     def set_paused(self, paused):
         self.pipeline.set_paused(paused)
-        self.indicator.set_active(not paused)
         if paused:
             self.overlay.clear()
 
     def close(self):
         self.pipeline.stop()
         self.overlay.clear()
-        self.indicator.hide()
         self.reader.close()
 
 
@@ -144,7 +141,6 @@ class GuiManager(QObject):
         self.qt.setQuitOnLastWindowClosed(False)
         self.qt.setWindowIcon(logo_icon())
         apply_theme(self.qt, SETTINGS['tema'])
-        self.indicator = RegionIndicator()
         self.overlay = TranslationOverlay()
         self.areas = []          # ek alanlar
         self._quick = None
@@ -152,13 +148,20 @@ class GuiManager(QObject):
         self.words = WordBook(os.path.join(cfg.DATA_DIR, 'kelimeler.json'))
         self.listener = listen.Listener(cfg.DATA_DIR, pipeline.submit_text, lambda: self.post({'type': 'dinleme_hatasi'}),
                                         muted=lambda: self.speaker.speaking)
+        self.finder = finder.AutoArea(capture.grab, lambda region: self.post({'type': 'alan', 'region': region}),
+                                      lambda: pipeline.last_text, finder.AreaMemory(os.path.join(cfg.DATA_DIR, 'altyazi_alanlari.json')),
+                                      lambda: SETTINGS['kaynak_dil'])
+        pipeline.in_place = self.finder.in_place
         self._before = None      # henüz kaydedilmemiş değişikliklerden önceki ayarlar
         self._save = QTimer(self, singleShot=True, interval=SAVE_DELAY)
         self._save.timeout.connect(self.flush)
         self._errors = {}
         self._selector = None
         self._told_tray = False
+        self._detected = ''      # kendiliğinden geçilen altyazı dili
+        self._fetching = ''      # okuma verisi inen dil
         self.last_event = None   # ekrandaki son çeviri (panel için)
+        self.file_job = None     # çevrilen altyazı dosyası; pencere yeniden çizilse de sürer
         self.notice = None       # panelde gösterilecek uyarı: (metin, düğme, işlev)
         self.quota = None        # DeepL: (kullanılan, sınır)
         self._quota_time = -QUOTA_INTERVAL
@@ -202,6 +205,37 @@ class GuiManager(QObject):
             self._told_fullscreen = True
             self.warn('tam_ekran')
 
+    def language_found(self, lang):
+        """Altyazının dili seçili olandan farklı çıktı: gerekirse okuma verisi indirilir, sonra o dile geçilir."""
+        name = SOURCE_LANGUAGES[lang][0]
+        before = SETTINGS['kaynak_dil']
+
+        def switch():
+            if SETTINGS['otomatik_dil'] and SETTINGS['kaynak_dil'] == before:  # kullanıcı bu arada değiştirmiş olabilir
+                self._detected = lang
+                self.change({'kaynak_dil': lang})
+                self.flush()
+                self.toast(get_lang('language_detected', name=name))
+
+        def done(result):
+            if isinstance(result, Exception):
+                self.pipeline.languages.rejected.add(lang)  # her satırda yeniden denenmesin
+                self.toast(get_lang('download_failed', error=type(result).__name__))
+            else:
+                switch()
+        if lang == before:
+            return
+        if lang in self.installed_languages() or rapid.available(lang):
+            switch()
+        elif self._fetching != lang:
+            self._fetching = lang
+            self.toast(get_lang('download_running', name=name))
+
+            def finished(result):
+                self._fetching = ''
+                done(result)
+            Worker(self, lambda: download_language(lang, cfg.DATA_DIR), finished)
+
     def warn(self, kind):
         self.set_notice(get_lang('warn_' + kind), get_lang('dismiss'), None)
         self.tray.showMessage('SFE', get_lang('warn_' + kind), self.tray.icon(), 6000)
@@ -238,6 +272,7 @@ class GuiManager(QObject):
             if not isinstance(result, Exception) and result[1]:
                 self.quota = result
                 self.window.pages['home'].show_quota()
+                self.window.pages['file'].update_state()
         Worker(self, lambda: self.translator.service('deepl', settings).usage(), done)
 
     def _handle(self, event):
@@ -256,15 +291,20 @@ class GuiManager(QObject):
     def _hold(self, on):
         for pipeline in (self.pipeline, *(a.pipeline for a in self.areas)):
             pipeline.hold(on)
+        self.finder.hold(on)
 
     def _from_area(self, event):
         number, kind = event['area'], event['type']
         area = self.areas[number - 1] if number <= len(self.areas) else None
         if area and kind == 'ceviri':
-            area.overlay.add(event['text'], event['source'], event['replace'])
+            area.overlay.add(event['text'], event['source'], event['replace'], names=event.get('names', ()))
         elif area and kind == 'canli':
             area.overlay.keep_alive()
+        elif area and kind == 'ortu':
+            area.overlay.cover(event['box'], event['keep'])
         elif kind == 'hata':
+            if area:
+                area.overlay.uncover()
             self._show_error(event['kind'], get_lang('translation_error_' + event['kind']))
 
     def handle(self, event):
@@ -273,14 +313,15 @@ class GuiManager(QObject):
             self._from_area(event)
             return
         if kind == 'ceviri':
-            self.overlay.add(event['text'], event['source'], event['replace'])
+            self.overlay.add(event['text'], event['source'], event['replace'], names=event.get('names', ()))
             self.window.pages['home'].on_translation(event)
             if SETTINGS['sesli_oku']:
-                self.speaker.say(event['text'], SETTINGS)
+                self.speaker.say(event.get('plain') or event['text'], SETTINGS)
         elif kind == 'canli':
             self.overlay.keep_alive()
+        elif kind == 'ortu':
+            self.overlay.cover(event['box'], event['keep'])
         elif kind == 'durum':
-            self.indicator.set_active(not event['paused'])
             if event['paused']:
                 self.overlay.clear()
             for area in self.areas:
@@ -288,10 +329,12 @@ class GuiManager(QObject):
             if event['paused'] and self.speaker.speaking:
                 self.speaker.silence()
             self.update_listener()
+            self.update_finder()
             self.window.pages['home'].update_state()
             self.window.run.update()
             self.refresh_tray()
         elif kind == 'hata':
+            self.overlay.uncover()
             self._show_error(event['kind'], get_lang('translation_error_' + event['kind']))
         elif kind == 'ocr_hatasi':
             self._ocr_error(event['kind'])
@@ -300,6 +343,11 @@ class GuiManager(QObject):
             self.set_notice(get_lang('listen_error'), get_lang('dismiss'), None)
         elif kind == 'uyari':
             self.warn(event['kind'])
+        elif kind == 'dil':
+            self.language_found(event['lang'])
+        elif kind == 'alan':
+            if self.finder.running and not self.pipeline.paused:  # bu arada durdurulmuş olabilir
+                self._place_region(event['region'])
         elif kind == 'komut':
             getattr(self, event['name'])(*event.get('args', ()))
 
@@ -348,8 +396,28 @@ class GuiManager(QObject):
     # --- Komutlar (tepsi menüsü ve kısayollar) ---
 
     def can_run(self):
-        """Çeviri başlatılabilir mi: ya altyazı alanı seçili ya da ses dinleniyor."""
-        return region_valid(SETTINGS) or SETTINGS['sesten_cevir']
+        """Çeviri başlatılabilir mi: altyazı alanı seçili, kendiliğinden bulunacak ya da ses dinleniyor."""
+        return region_valid(SETTINGS) or self.auto_area() or SETTINGS['sesten_cevir']
+
+    @staticmethod
+    def auto_area():
+        return SETTINGS['otomatik_alan'] and rapid.installed()
+
+    def update_finder(self):
+        """Altyazı alanı yalnızca çeviri sürerken aranır ve izlenir."""
+        self.finder.stop()
+        if not self.pipeline.paused and self.auto_area() and not SETTINGS['sesten_cevir']:
+            self._place_region(None)
+            self.finder.start()
+
+    def _place_region(self, region):
+        """Otomatik bulunan alan ayar değişikliği sayılmaz: diske yazılmaz, ayarları yeniden uygulatmaz."""
+        region = region or dict(left=0, top=0, width=0, height=0)
+        SETTINGS.update(region)
+        if self._before is not None:
+            self._before.update(region)
+        self.pipeline.region_changed()
+        self.window.pages['home'].update_state()
 
     def update_listener(self):
         """Dinleme yalnızca çeviri sürerken ve model kuruluyken açıktır."""
@@ -401,6 +469,8 @@ class GuiManager(QObject):
     def translate_once(self):
         if region_valid(SETTINGS):
             self.pipeline.translate_once()
+        elif self.auto_area():
+            self.translate_spot()  # alan henüz bulunmadı: yeri bu seferlik gösterilir
         else:
             self.select_area()
 
@@ -412,8 +482,7 @@ class GuiManager(QObject):
     def _clear_screen(self):
         """Tarama bekler, programın pencereleri çekilir. Eski hâline döndüren işlevi verir."""
         self._hold(True)
-        for overlay, indicator in ((self.overlay, self.indicator), *((a.overlay, a.indicator) for a in self.areas)):
-            indicator.hide()
+        for overlay in (self.overlay, *(a.overlay for a in self.areas)):
             overlay.clear()
         window_was_open = self.window.isVisible() and not self.window.isMinimized()
         if window_was_open:
@@ -422,8 +491,6 @@ class GuiManager(QObject):
         def restore():
             self._selector = None
             self._hold(False)
-            for indicator in (self.indicator, *(a.indicator for a in self.areas)):
-                indicator.set_active(not self.pipeline.paused)
             self.window.pages['home'].update_state()
             if window_was_open:
                 self.window.go(self.window.current)
@@ -432,8 +499,12 @@ class GuiManager(QObject):
 
     def _set_region(self, region):
         first_region = not region_valid(SETTINGS)
-        SETTINGS.update(region)
+        self.finder.stop()
+        SETTINGS.update(region, otomatik_alan=False)  # elle seçilen yeri program değiştirmez
+        if self._before is not None:
+            self._before.update(region, otomatik_alan=False)
         cfg.save_settings()
+        self.window.settings_changed({'otomatik_alan'}, None)
         self.pipeline.reset()
         if first_region and SETTINGS['baslangicta_baslat']:
             self.pipeline.set_paused(False)
@@ -463,26 +534,10 @@ class GuiManager(QObject):
         self._selector = AreaSelector(done)
 
     def find_area(self):
-        """Altyazının çıktığı yeri kendiliğinden bulur (en çok 12 saniye arar)."""
-        if self._selector:
-            return
-        restore = self._clear_screen()
-        self._selector = True
-        self.tray.showMessage('SFE', get_lang('find_working'), self.tray.icon(), 4000)
-
-        def done(result):
-            if isinstance(result, Exception):
-                log.error('Alan aranamadı: %s', result)
-            found = isinstance(result, dict)
-            if found:
-                self._set_region(result)
-            restore()
-            text = get_lang('find_done' if found else 'find_failed')
-            self.toast(text)
-            if not self.window.isVisible():
-                self.tray.showMessage('SFE', text, self.tray.icon(), 4000)
-        screens = monitors()
-        Worker(self, lambda: finder.find(capture.grab, screens[1:] or screens), done)
+        """Alanı programın bulmasına bırakır ve çeviriyi başlatır."""
+        self.change({'otomatik_alan': True})
+        self.flush()
+        self.pipeline.set_paused(False)
 
     def translate_spot(self):
         """Bir kerelik: seçilen yerdeki yazıyı okuyup çevirir. Asıl altyazı alanı değişmez."""
@@ -540,12 +595,17 @@ class GuiManager(QObject):
         self.flush()
         self.window.refresh()
         self.window.go('home')
-        if not region_valid(SETTINGS):
+        if not self.can_run():
             self.select_area()
+        elif SETTINGS['baslangicta_baslat']:
+            self.pipeline.set_paused(False)
 
     def quit(self):
         self.flush()
+        if self.file_job:
+            self.file_job.stop()
         self.listener.stop()
+        self.finder.stop()
         for area in self.areas:
             area.pipeline.stop()
         self.pipeline.stop()
@@ -560,11 +620,13 @@ class GuiManager(QObject):
         values = {k: v for k, v in values.items() if v != SETTINGS[k]}
         if not values:
             return
+        if source and values.get('kaynak_dil') and SETTINGS['kaynak_dil'] == self._detected:
+            self.pipeline.languages.rejected.add(self._detected)  # kullanıcı programın seçtiği dili geri çevirdi
         if self._before is None:
             self._before = dict(SETTINGS)
         SETTINGS.update(values)
         self.window.settings_changed(set(values), source)
-        self._save.start()
+        self._save.start(0 if 'tema' in values else SAVE_DELAY)  # görünüm beklemeden değişsin
 
     def flush(self):
         self._save.stop()
@@ -610,15 +672,8 @@ class GuiManager(QObject):
         log.info('Değişen ayarlar: %s', ', '.join(sorted(changed)))
         if 'arayuz_dili' in changed:
             cfg.load_interface_language(SETTINGS['arayuz_dili'])
-        if 'tema' in changed:
-            apply_theme(self.qt, SETTINGS['tema'])
         if changed & {'arayuz_dili', 'tema'}:
-            setup = self.window.setup is not None
-            self.window.build()
-            if setup:
-                self.window.show_setup()
-        if 'ayrintili_gunluk' in changed:
-            set_verbose(SETTINGS['ayrintili_gunluk'])
+            self._rebuild('tema' in changed)
         if 'yakalama' in changed:
             capture.set_method(SETTINGS['yakalama'])
         if 'api_anahtari' in changed:
@@ -627,11 +682,13 @@ class GuiManager(QObject):
             self.translator.cache.configure(SETTINGS['onbellek_boyutu'], cache_path())
         if 'gecmis_boyutu' in changed:
             self.history.resize(SETTINGS['gecmis_boyutu'])
-        if changed & set(cfg.HOTKEY_KEYS) and not self.window.pages['hotkeys'].busy:
+        if changed & set(cfg.HOTKEY_KEYS) and not ('hotkeys' in self.window.pages and self.window.pages['hotkeys'].busy):
             self.suspend_hotkeys(False)
-        if changed & {'api_anahtari', 'ceviri_servis', 'yedek_servis', 'libretranslate_adresi', 'hedef_dil', 'kaynak_dil',
-                      'sozluk', 'llm_adresi', 'llm_modeli', 'llm_anahtari', 'llm_notu'}:
+        if changed & {'api_anahtari', 'ceviri_servis', 'otomatik_gecis', 'hedef_dil', 'kaynak_dil',
+                      'sozluk'}:
             self.translator.reset()
+        if changed & {'otomatik_alan', 'sesten_cevir', 'left', 'top', 'width', 'height'}:
+            self.update_finder()
         if changed & {'sesten_cevir', 'konusma_modeli', 'kaynak_dil'}:
             self.update_listener()
         if 'sesli_oku' in changed and not SETTINGS['sesli_oku']:
@@ -642,20 +699,28 @@ class GuiManager(QObject):
             self._errors.clear()
             for pipeline in (self.pipeline, *(a.pipeline for a in self.areas)):
                 pipeline.reset()
-        for overlay, indicator in ((self.overlay, self.indicator), *((a.overlay, a.indicator) for a in self.areas)):
+        for overlay in (self.overlay, *(a.overlay for a in self.areas)):
             overlay.apply_settings()
-            indicator.set_active(not self.pipeline.paused)
         self.window.guard()
         self.refresh_tray()
 
+    def _rebuild(self, theme):
+        setup = self.window.setup is not None
+        self.window.setUpdatesEnabled(False)
+        self.window.clear()  # önce boşaltılır: stil, atılacak yüzlerce öğeye uygulanmaz
+        if theme:
+            apply_theme(self.qt, SETTINGS['tema'])
+        self.window.build()
+        if setup:
+            self.window.show_setup()
+        self.window.setUpdatesEnabled(True)
+
     def _system_theme(self, _scheme):
         if SETTINGS['tema'] == 'sistem':
-            apply_theme(self.qt, 'sistem')
-            self.window.build()
+            self._rebuild(True)
 
     def _screens_changed(self):
         self.overlay.apply_settings()
-        self.indicator.refresh()
 
     def suspend_hotkeys(self, suspended):
         if suspended:

@@ -33,6 +33,7 @@ def test_every_used_text_exists():
     used |= {p + v for k, p in OPTION_PREFIX.items() for v in cfg.SCHEMA[k].choices}
     used |= {'translation_error_' + k for k in Translator.COOLDOWN} | {'opt_mode_renkli', 'opt_mode_otsu', 'opt_mode_rapid', 'warn_siyah', 'warn_tam_ekran'}
     used |= {'ocr_reason_' + r for r in ('metin_yok', 'dusuk_guven', 'filtre')} | {'ocr_error_' + k for k in ('yol', 'dil', 'motor', 'bolge')}
+    used |= {'file_error_' + k for k in ('okunamadi', 'bos', 'yazma')}
     used |= set(re.findall(r"'((?:group|desc|svc|nav)_[a-z_]+)'", source))
     assert used <= set(LANGS['en']), used - set(LANGS['en'])
     unused = {k for k in LANGS['en'] if f"'{k}'" not in source} - used

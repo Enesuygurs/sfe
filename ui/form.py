@@ -1,6 +1,6 @@
 """Sayfa iskeleti ve ayarlara bağlı alanlar. Her değişiklik `app.change` ile hemen uygulanır; Kaydet düğmesi yoktur."""
-from PySide6.QtCore import Qt, QTimer, Signal
-from PySide6.QtWidgets import QLineEdit, QPlainTextEdit, QScrollArea, QSizePolicy, QVBoxLayout, QWidget
+from PySide6.QtCore import Qt, Signal
+from PySide6.QtWidgets import QLineEdit, QScrollArea, QSizePolicy, QVBoxLayout, QWidget
 
 import config_manager as cfg
 from config_manager import SETTINGS, get_lang
@@ -8,14 +8,13 @@ from .widgets import Card, ColorField, Row, Segments, Select, Slider, Stepper, S
 
 LABELS = {  # ayar anahtarı -> dil dosyasındaki anahtar
     'tesseract_yolu': 'settings_tesseract_path', 'arayuz_dili': 'settings_interface_language', 'tema': 'settings_theme',
-    'kontrol_araligi': 'settings_scan_interval', 'kaynak_metin_benzerlik_esigi': 'settings_source_similarity_threshold',
+    'otomatik_alan': 'settings_auto_area', 'kontrol_araligi': 'settings_scan_interval', 'kaynak_metin_benzerlik_esigi': 'settings_source_similarity_threshold',
     'akilli_benzerlik': 'settings_smart_similarity', 'kaynak_metin_min_uzunluk': 'settings_source_min_length',
     'yazim_bekleme': 'settings_typing_wait', 'gecmis_boyutu': 'settings_history_size',
     'baslangicta_baslat': 'settings_start_on_launch', 'tepside_baslat': 'settings_start_in_tray',
-    'ayrintili_gunluk': 'settings_verbose_log',
-    'ceviri_servis': 'settings_translation_service', 'yedek_servis': 'settings_fallback_service',
+    'ceviri_servis': 'settings_translation_service', 'otomatik_gecis': 'settings_auto_switch', 'otomatik_dil': 'settings_auto_language',
     'api_anahtari': 'settings_deepl_api_key', 'anahtari_koru': 'settings_protect_key',
-    'libretranslate_adresi': 'settings_libre_url', 'kaynak_dil': 'settings_source_language',
+    'kaynak_dil': 'settings_source_language',
     'hedef_dil': 'settings_target_language', 'deepl_uslup': 'settings_formality',
     'baglam_satir_sayisi': 'settings_context_lines', 'onbellek_boyutu': 'settings_cache_size',
     'onbellek_diskte': 'settings_cache_disk', 'isleme_modu': 'settings_ocr_mode', 'ocr_motoru': 'settings_ocr_engine',
@@ -30,19 +29,18 @@ LABELS = {  # ayar anahtarı -> dil dosyasındaki anahtar
     'seffaflik': 'settings_opacity', 'konum_modu': 'settings_position', 'ekran_ust_bosluk': 'settings_top_margin',
     'azami_genislik': 'settings_max_width', 'azami_satir': 'settings_max_lines', 'kaynagi_goster': 'settings_show_source',
     'ceviri_omru': 'settings_translation_lifespan', 'kaynak_ekrandayken_goster': 'settings_keep_while_visible',
-    'tiklama_gecirgen': 'settings_click_through', 'bolge_gostergesi': 'settings_region_indicator',
-    'tarama_arkaplan_opaklik': 'settings_shade_opacity',
+    'tiklama_gecirgen': 'settings_click_through',
     'alan_sec': 'settings_hotkey_select', 'durdur_devam_et': 'settings_hotkey_pause', 'programi_kapat': 'settings_hotkey_exit',
     'anlik_ceviri': 'settings_hotkey_once', 'alan_cevir': 'settings_hotkey_quick', 'ek_alanlar': 'settings_extra_areas', 'katmani_gizle': 'settings_hotkey_overlay', 'gecmisi_ac': 'settings_hotkey_history',
-    'sozluk': 'corrections_terms', 'llm_adresi': 'settings_llm_url', 'llm_modeli': 'settings_llm_model',
-    'llm_anahtari': 'settings_llm_key', 'llm_notu': 'settings_llm_notes',
+    'konusani_ayir': 'settings_speakers', 'isim_rengi': 'settings_name_color',
+    'sozluk': 'corrections_terms',
     'sesli_oku': 'settings_speak', 'ses_adi': 'settings_voice', 'ses_hizi': 'settings_voice_rate', 'ses_duzeyi': 'settings_voice_volume',
     'sesten_cevir': 'settings_listen', 'konusma_modeli': 'settings_listen_model', 'sesli_oku_degistir': 'settings_hotkey_speak',
     'kaynak_duzeltmeleri': 'corrections_source', 'ceviri_duzeltmeleri': 'corrections_target',
 }
-SERVICE_NAMES = {'deepl': 'DeepL', 'google': 'Google', 'libretranslate': 'LibreTranslate', 'llm': 'LLM'}
+SERVICE_NAMES = {'deepl': 'DeepL', 'google': 'Google'}
 OPTION_PREFIX = {'konusma_modeli': 'opt_listen_', 'tema': 'opt_theme_', 'isleme_modu': 'opt_mode_', 'ocr_motoru': 'opt_engine_', 'yakalama': 'opt_capture_', 'deepl_uslup': 'opt_formality_',
-                 'konum_modu': 'opt_position_', 'bolge_gostergesi': 'opt_region_'}
+                 'konum_modu': 'opt_position_'}
 
 
 def label_text(key):
@@ -76,37 +74,6 @@ class TextField(QLineEdit):
     def set(self, value):
         self._old = value
         self.setText(value)
-
-
-class TextArea(QPlainTextEdit):
-    """Birkaç satırlık metin; yazma durunca haber verir."""
-    changed = Signal(str)
-
-    def __init__(self, value, height=84):
-        super().__init__(value)
-        self.setFixedHeight(height)
-        self.setTabChangesFocus(True)
-        self._timer = QTimer(self, singleShot=True, interval=700)
-        self._timer.timeout.connect(self._finish)
-        self._old = value
-        self.textChanged.connect(self._timer.start)
-
-    def focusOutEvent(self, event):
-        super().focusOutEvent(event)
-        self._finish()
-
-    def _finish(self):
-        self._timer.stop()
-        text = self.toPlainText().strip()
-        if text != self._old:
-            self._old = text
-            self.changed.emit(text)
-
-    def set(self, value):
-        if value != self._old:
-            self._old = value
-            self.setPlainText(value)
-            self._timer.stop()
 
 
 class Page(QWidget):

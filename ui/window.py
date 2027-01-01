@@ -1,10 +1,11 @@
 """Ana pencere: kenar çubuğu, sayfalar, bildirim. """
-from PySide6.QtCore import QPointF, QRectF, QSize, Qt
+from PySide6.QtCore import QCoreApplication, QEvent, QPointF, QRectF, QSize, Qt
 from PySide6.QtGui import QColor, QKeySequence, QPainter, QShortcut
 from PySide6.QtWidgets import QAbstractButton, QButtonGroup, QHBoxLayout, QLabel, QSizePolicy, QStackedWidget, QVBoxLayout, QWidget
 
 from config_manager import SETTINGS, get_lang
 from core.winapi import exclude_from_capture
+from .files import FilePage
 from .frame import FramelessWindow
 from .history import HistoryPage, WordsPage
 from .home import HomePage
@@ -16,10 +17,10 @@ from .setup import SetupPage
 from .theme import C, font
 from .widgets import Toast, draw_keys, label
 
-PAGES = (('home', HomePage), ('history', HistoryPage), ('words', WordsPage), None, ('translation', TranslationPage), ('reading', ReadingPage), ('sound', SoundPage),
+PAGES = (('home', HomePage), ('history', HistoryPage), ('words', WordsPage), ('file', FilePage), None, ('translation', TranslationPage), ('reading', ReadingPage), ('sound', SoundPage),
          ('appearance', AppearancePage), ('hotkeys', HotkeysPage), ('corrections', CorrectionsPage), ('profiles', ProfilesPage), None,
          ('general', GeneralPage))
-ICONS = {'translation': 'translate'}
+ICONS = {'translation': 'translate', 'file': 'subtitles'}
 NAMES = {'history': 'nav_history'}
 
 
@@ -99,6 +100,18 @@ class RunButton(QAbstractButton):
         self.update()
 
 
+class Pages(dict):
+    """Sayfalar ilk gerektiklerinde kurulur; pencere böylece hemen açılır ve tema anında değişir."""
+
+    def __init__(self, create):
+        super().__init__()
+        self._create = create
+
+    def __missing__(self, name):
+        page = self[name] = self._create(name)
+        return page
+
+
 class MainWindow(FramelessWindow):
     def __init__(self, app):
         super().__init__()
@@ -108,24 +121,34 @@ class MainWindow(FramelessWindow):
         layout.setContentsMargins(0, 0, 0, 0)
         layout.addWidget(self.root)
         self.toast = Toast(self)
-        self.pages, self.current, self.setup = {}, 'home', None
+        self.pages, self.current, self.setup = Pages(self._create), 'home', None
         self._excluded = False
-        self.setMinimumSize(940, 620)
+        self.setMinimumSize(940, 660)
         self.resize(1040, 780)
         QShortcut(QKeySequence('Ctrl+F'), self, self._search)
         self.build()
 
     # --- Kurulum: dil ya da tema değişince baştan çizilir ---
 
-    def build(self):
-        self.setWindowTitle('SFE')
+    def _create(self, name):
+        page = next(entry[1] for entry in PAGES if entry and entry[0] == name)(self.app)
+        self.stack.addWidget(page)
+        return page
+
+    def clear(self):
         for page in self.pages.values():
             page.left()
         while self.root.count():
             old = self.root.widget(0)
             self.root.removeWidget(old)
             old.deleteLater()
-        self.pages, self.setup = {}, None
+            QCoreApplication.sendPostedEvents(old, QEvent.Type.DeferredDelete)
+        self.pages.clear()
+        self.setup = None
+
+    def build(self):
+        self.clear()
+        self.setWindowTitle('SFE')
         shell = QWidget()
         side = QWidget(objectName='side')
         side.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
@@ -149,8 +172,6 @@ class MainWindow(FramelessWindow):
                 column.addSpacing(14)
                 continue
             name, factory = entry
-            page = self.pages[name] = factory(self.app)
-            self.stack.addWidget(page)
             item = self.nav[name] = NavItem(get_lang(NAMES.get(name, factory.title)), ICONS.get(name, name))
             self.group.addButton(item)
             item.clicked.connect(lambda _=False, n=name: self.go(n))
@@ -178,7 +199,7 @@ class MainWindow(FramelessWindow):
         self.buttons.raise_()
 
     def go(self, name):
-        if name != self.current:
+        if name != self.current and self.current in self.pages:
             self.pages[self.current].left()
         self.current = name
         self.nav[name].setChecked(True)

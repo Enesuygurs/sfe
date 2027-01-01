@@ -12,7 +12,7 @@ import threading
 from dataclasses import dataclass
 from typing import Any, Optional, Tuple
 
-APP_VERSION = '2.1.1'
+APP_VERSION = '2.2.0'
 
 
 def _app_dir():
@@ -50,8 +50,8 @@ class Field:
 
 
 MODES = ('otomatik', 'renk_filtresi', 'gri_esik', 'adaptif_esik')
-SERVICES = ('deepl', 'google', 'libretranslate', 'llm')
-SECRET_KEYS = ('api_anahtari', 'llm_anahtari')  # dışa aktarmaya, profile ve günlüğe girmez
+SERVICES = ('deepl', 'google')
+SECRET_KEYS = ('api_anahtari',)  # dışa aktarmaya, profile ve günlüğe girmez
 
 SCHEMA = {
     # Genel
@@ -64,9 +64,9 @@ SCHEMA = {
     # Çeviri
     'hedef_dil': Field('Genel', 'TR'),
     'kaynak_dil': Field('Genel', 'eng'),
+    'otomatik_dil': Field('Genel', True),
     'ceviri_servis': Field('Genel', 'deepl', choices=SERVICES),
-    'yedek_servis': Field('Genel', 'yok', choices=('yok',) + SERVICES),
-    'libretranslate_adresi': Field('Genel', 'http://localhost:5000'),
+    'otomatik_gecis': Field('Genel', True),
     'baglam_satir_sayisi': Field('Genel', 2, 0, 5),
     'deepl_uslup': Field('Genel', 'default', choices=('default', 'prefer_more', 'prefer_less')),
     'onbellek_boyutu': Field('Genel', 500, 0, 20000),
@@ -76,15 +76,12 @@ SCHEMA = {
     'ceviri_duzeltmeleri': Field('Genel', ''),
     'ek_alanlar': Field('Genel', ''),  # 'sol,üst,genişlik,yükseklik;...'
     'sozluk': Field('Genel', ''),
-    'llm_adresi': Field('Genel', 'http://localhost:11434/v1'),
-    'llm_modeli': Field('Genel', ''),
-    'llm_anahtari': Field('Genel', ''),
-    'llm_notu': Field('Genel', ''),
+    'konusani_ayir': Field('Genel', True),
     'gecmis_boyutu': Field('Genel', 500, 0, 20000),
-    'ayrintili_gunluk': Field('Genel', False),
     'otomatik_profil': Field('Genel', True),
     'guncelleme_denetle': Field('Genel', True),
-    # Tarama bölgesi (birden çok ekranda negatif olabilir)
+    # Tarama bölgesi (birden çok ekranda negatif olabilir); otomatikte program doldurur
+    'otomatik_alan': Field('Bolge', True),
     'top': Field('Bolge', 0),
     'left': Field('Bolge', 0),
     'width': Field('Bolge', 0, 0),
@@ -120,6 +117,7 @@ SCHEMA = {
     'font_italik': Field('Arayuz', False),
     'font_alti_cizili': Field('Arayuz', False),
     'font_rengi': Field('Arayuz', 'white'),
+    'isim_rengi': Field('Arayuz', '#BDEB3D'),
     'arka_plan_rengi': Field('Arayuz', 'black'),
     'arka_plan_goster': Field('Arayuz', True),
     'kose_yuvarlama': Field('Arayuz', 10, 0, 40),
@@ -134,8 +132,6 @@ SCHEMA = {
     'ceviri_omru': Field('Arayuz', 3.0, 0.5, 60),
     'kaynak_ekrandayken_goster': Field('Arayuz', True),
     'tiklama_gecirgen': Field('Arayuz', False),
-    'bolge_gostergesi': Field('Arayuz', 'golge', choices=('golge', 'cerceve', 'yok')),
-    'tarama_arkaplan_opaklik': Field('Arayuz', 0.55, 0.0, 1.0),
     # Tarama
     'kontrol_araligi': Field('Arayuz', 0.25, 0.05, 10),
     'kaynak_metin_benzerlik_esigi': Field('Arayuz', 0.8, 0.1, 1.0),
@@ -154,9 +150,12 @@ SCHEMA = {
 DEFAULTS = {k: f.default for k, f in SCHEMA.items()}
 HOTKEY_KEYS = tuple(k for k, f in SCHEMA.items() if f.section == 'Kisayollar')
 # Profile girmeyenler: gizli ya da bilgisayara özgü olanlar
-NOT_IN_PROFILE = {*SECRET_KEYS, 'llm_adresi', 'anahtari_koru', 'tesseract_yolu', 'arayuz_dili', 'tema', 'baslangicta_baslat', 'tepside_baslat',
-                  'ayrintili_gunluk', 'otomatik_profil', 'guncelleme_denetle', 'onbellek_diskte', 'libretranslate_adresi', *HOTKEY_KEYS}
+NOT_IN_PROFILE = {*SECRET_KEYS, 'anahtari_koru', 'tesseract_yolu', 'arayuz_dili', 'tema', 'baslangicta_baslat', 'tepside_baslat',
+                  'otomatik_profil', 'guncelleme_denetle', 'onbellek_diskte', *HOTKEY_KEYS}
 GAME_KEY = 'oyun'  # profil dosyasında: bu program öne gelince profil kendiliğinden yüklenir
+# Kaldırılan ayarlar: eski dosyada kalan anahtar da silinir
+RETIRED_KEYS = ('yedek_servis', 'libretranslate_adresi', 'llm_adresi', 'llm_modeli', 'llm_anahtari', 'llm_anahtari_korumali', 'llm_notu',
+                'tarama_arkaplan_opaklik', 'bolge_gostergesi', 'ayrintili_gunluk')
 PROTECTED_KEY = 'api_anahtari_korumali'  # şifreli değer: <ayar adı>_korumali
 
 SETTINGS = {}
@@ -243,6 +242,15 @@ def coerce_all(values):
     return result
 
 
+def settle_area(values):
+    """Alanı elle seçilmiş eski ayarlar elle seçimde kalır; otomatikte kayıtlı alan geçersizdir, program yeniden bulur."""
+    if 'otomatik_alan' not in values and values.get('width', 0) >= 10 and values.get('height', 0) >= 10:
+        values['otomatik_alan'] = False
+    elif values.get('otomatik_alan'):
+        values.update(left=0, top=0, width=0, height=0)
+    return values
+
+
 # --- Okuma / yazma -----------------------------------------------------------------------------
 
 def _encode(value):
@@ -253,7 +261,7 @@ def _decode(value):
     return re.sub(r'\\(.)', lambda m: {'n': '\n', '\\': '\\'}.get(m.group(1), m.group(0)), value)
 
 
-_MULTILINE = {'kaynak_duzeltmeleri', 'ceviri_duzeltmeleri', 'sozluk', 'llm_notu'}
+_MULTILINE = {'kaynak_duzeltmeleri', 'ceviri_duzeltmeleri', 'sozluk'}
 
 
 MAX_EXTRA = 3
@@ -293,6 +301,9 @@ def save_settings():
                 if protected:
                     config.set('Genel', key, '')
                     config.set('Genel', key + '_korumali', protected)
+        for section in config.sections():
+            for key in RETIRED_KEYS:
+                config.remove_option(section, key)
         temp = CONFIG_FILE + '.tmp'
         with open(temp, 'w', encoding='utf-8') as f:
             config.write(f)
@@ -320,7 +331,7 @@ def load_settings():
         raw[key] = _decode(raw[key])
     SETTINGS.clear()
     SETTINGS.update(DEFAULTS)
-    SETTINGS.update(coerce_all(raw))
+    SETTINGS.update(settle_area(coerce_all(raw)))
     for key in HOTKEY_KEYS:  # sonradan eklenen kısayolun tuşu kullanıcının seçtiği bir tuşla çakışmasın
         if key not in raw and any(SETTINGS[k] == SETTINGS[key] for k in HOTKEY_KEYS if k != key):
             SETTINGS[key] = ''
@@ -353,7 +364,7 @@ def import_settings(file_path):
             data = json.load(f)
         if not isinstance(data, dict):
             raise ValueError('JSON')
-        valid = coerce_all(data)
+        valid = settle_area(coerce_all(data))
         for key in SECRET_KEYS:
             if not valid.get(key):
                 valid.pop(key, None)
@@ -398,13 +409,17 @@ def save_profile(name):
     return os.path.basename(path)[:-5]
 
 
+def store_profile(name, values, game=''):
+    _write_profile(_profile_path(name), {k: v for k, v in values.items() if k in SCHEMA and k not in NOT_IN_PROFILE}, game)
+
+
 def _write_profile(path, values, game):
     os.makedirs(PROFILE_DIR, exist_ok=True)
     with open(path, 'w', encoding='utf-8') as f:
         json.dump({**values, **({GAME_KEY: game} if game else {})}, f, indent=2, ensure_ascii=False)
 
 
-def _read_profile(name):
+def read_profile(name):
     try:
         with open(_profile_path(name), 'r', encoding='utf-8') as f:
             data = json.load(f)
@@ -415,14 +430,14 @@ def _read_profile(name):
 
 def profile_game(name):
     """Profilin bağlı olduğu program ('oyun.exe'); yoksa ''."""
-    return str(_read_profile(name).get(GAME_KEY, '')).lower()
+    return str(read_profile(name).get(GAME_KEY, '')).lower()
 
 
 def link_profile(name, game):
     """Bir oyun tek bir profile bağlı olabilir; önceki bağ kaldırılır."""
     for other in list_profiles():
         if other == name or (game and profile_game(other) == game):
-            data = _read_profile(other)
+            data = read_profile(other)
             data.pop(GAME_KEY, None)
             _write_profile(_profile_path(other), data, game if other == name else '')
 
@@ -433,7 +448,7 @@ def profile_games():
 
 def load_profile(name):
     with open(_profile_path(name), 'r', encoding='utf-8') as f:
-        data = coerce_all(json.load(f))
+        data = settle_area(coerce_all(json.load(f)))
     SETTINGS.update({k: v for k, v in data.items() if k not in NOT_IN_PROFILE})
     save_settings()
 

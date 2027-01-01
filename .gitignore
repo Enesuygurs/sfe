@@ -215,4 +215,5 @@ tessdata/
 ceviri_onbellek.db*
 desktop.ini
 kelimeler.json*
+altyazi_alanlari.json*
 ses_modelleri/

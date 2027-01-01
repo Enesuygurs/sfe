@@ -127,6 +127,125 @@ def foreground_exe():
     return _exe_of(hwnd) if hwnd else ''
 
 
+# --- Altyazı aranacak pencere ---
+
+GW_HWNDNEXT, GW_CHILD = 2, 5
+SKIP_CLASSES = {'Progman', 'WorkerW', 'Shell_TrayWnd', 'Shell_SecondaryTrayWnd', 'Windows.UI.Core.CoreWindow'}
+MIN_WINDOW = (480, 270)
+
+
+def _visible(hwnd):
+    """Görünür, küçültülmemiş ve başka bir sanal masaüstünde olmayan pencere."""
+    if not _user32.IsWindowVisible(wintypes.HWND(hwnd)) or _user32.IsIconic(wintypes.HWND(hwnd)):
+        return False
+    cloaked = ctypes.c_int()
+    ctypes.windll.dwmapi.DwmGetWindowAttribute(wintypes.HWND(hwnd), 14, ctypes.byref(cloaked), 4)
+    return not cloaked.value
+
+
+def _own(hwnd):
+    pid = wintypes.DWORD()
+    _user32.GetWindowThreadProcessId(wintypes.HWND(hwnd), ctypes.byref(pid))
+    return pid.value == os.getpid()
+
+
+def _stacked():
+    """Üstten alta pencereler."""
+    _user32.GetTopWindow.restype = _user32.GetWindow.restype = wintypes.HWND
+    hwnd, count = _user32.GetTopWindow(None), 0
+    while hwnd and count < 2000:
+        yield hwnd
+        hwnd, count = _user32.GetWindow(wintypes.HWND(hwnd), GW_HWNDNEXT), count + 1
+
+
+def _outer(hwnd):
+    """Pencerenin gölgesiz dış sınırı: (sol, üst, genişlik, yükseklik)"""
+    r = wintypes.RECT()
+    if ctypes.windll.dwmapi.DwmGetWindowAttribute(wintypes.HWND(hwnd), 9, ctypes.byref(r), ctypes.sizeof(r)):
+        _user32.GetWindowRect(wintypes.HWND(hwnd), ctypes.byref(r))
+    return r.left, r.top, r.right - r.left, r.bottom - r.top
+
+
+class _MonitorInfo(ctypes.Structure):
+    _fields_ = [('size', wintypes.DWORD), ('monitor', wintypes.RECT), ('work', wintypes.RECT), ('flags', wintypes.DWORD)]
+
+
+def window_area(hwnd):
+    """Pencere içeriğinin ekrandaki yeri (sol, üst, genişlik, yükseklik), ekranla sınırlı; görünmüyorsa None."""
+    if not _visible(hwnd):
+        return None
+    r, origin = wintypes.RECT(), wintypes.POINT()
+    if not _user32.GetClientRect(wintypes.HWND(hwnd), ctypes.byref(r)) or not _user32.ClientToScreen(wintypes.HWND(hwnd), ctypes.byref(origin)):
+        return None
+    _user32.MonitorFromWindow.restype = wintypes.HMONITOR
+    info = _MonitorInfo(ctypes.sizeof(_MonitorInfo))
+    _user32.GetMonitorInfoW(wintypes.HMONITOR(_user32.MonitorFromWindow(wintypes.HWND(hwnd), 2)), ctypes.byref(info))
+    m = info.monitor
+    left, top = max(origin.x, m.left), max(origin.y, m.top)
+    right, bottom = min(origin.x + r.right, m.right), min(origin.y + r.bottom, m.bottom)
+    if right - left < MIN_WINDOW[0] or bottom - top < MIN_WINDOW[1]:
+        return None
+    return left, top, right - left, bottom - top
+
+
+def is_open(hwnd):
+    return bool(_user32.IsWindow(wintypes.HWND(hwnd)))
+
+
+def program_of(hwnd):
+    return _exe_of(hwnd)
+
+
+def _searchable(hwnd):
+    if _own(hwnd) or _user32.GetWindowLongPtrW(hwnd, GWL_EXSTYLE) & (WS_EX_TRANSPARENT | WS_EX_TOOLWINDOW):
+        return False
+    name = ctypes.create_unicode_buffer(128)
+    _user32.GetClassNameW(wintypes.HWND(hwnd), name, 128)
+    return name.value not in SKIP_CLASSES and window_area(hwnd) is not None
+
+
+def target_window(current=None):
+    """Altyazı aranacak pencere: öndeki; öndeki SFE'nin kendisiyse izlenen ya da onun altındaki pencere."""
+    if not IS_WINDOWS:
+        return None
+    _user32.GetForegroundWindow.restype = wintypes.HWND
+    front = _user32.GetForegroundWindow()
+    if front and not _own(front):
+        return front if _searchable(front) else None
+    if current and is_open(current):
+        return current
+    return next((hwnd for hwnd in _stacked() if _searchable(hwnd)), None)
+
+
+def covered(hwnd, region):
+    """Bölgenin üçte birinden fazlası başka bir pencereyle örtülü mü?"""
+    size = region['width'] * region['height']
+    for other in _stacked():
+        if other == hwnd:
+            return False
+        style = _user32.GetWindowLongPtrW(other, GWL_EXSTYLE)
+        if style & WS_EX_TRANSPARENT or _own(other) and style & WS_EX_NOACTIVATE or not _visible(other):  # çeviri kutumuz örtmüş sayılmaz
+            continue
+        x, y, w, h = _outer(other)
+        wide = min(x + w, region['left'] + region['width']) - max(x, region['left'])
+        high = min(y + h, region['top'] + region['height']) - max(y, region['top'])
+        if wide > 0 and high > 0 and wide * high > size / 3:
+            return True
+    return True
+
+
+def own_areas():
+    """SFE'nin ekranda görünen pencereleri: yakalanan görüntüde bunların yazıları sayılmaz."""
+    result = []
+    for hwnd in _stacked():
+        if _own(hwnd) and _visible(hwnd):
+            affinity = wintypes.DWORD()
+            _user32.GetWindowDisplayAffinity(wintypes.HWND(hwnd), ctypes.byref(affinity))
+            if affinity.value != WDA_EXCLUDEFROMCAPTURE:
+                result.append(_outer(hwnd))
+    return result
+
+
 def open_programs():
     """Başlıklı ve görünür penceresi olan programlar: {program adı: pencere başlığı}"""
     result = {}

@@ -1,0 +1,12 @@
+{
+  "oyun": "",
+  "hedef_dil": "",
+  "ekran": [1920, 1080],
+  "alanlar": [
+    [320, 890, 1280, 150]
+  ],
+  "ayarlar": {
+    "kaynak_dil": "eng",
+    "isleme_modu": "otomatik"
+  }
+}
