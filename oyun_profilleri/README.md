@@ -1,8 +1,8 @@
 # Shared profiles
 
-Each `.json` file here is a profile that SFE offers on its **Profiles** page under **Shared profiles**. The file name is the name people see, so use the name of the game, for example `My Game.json`.
+Each `.json` file here is a profile that Subtitles for Everyone offers on its **Profiles** page under **Shared profiles**. The file name is the name people see, so use the name of the game, for example `My Game.json`.
 
-**To share yours:** save a profile while the game's subtitles are read well, link it to the game, and press the share button next to it. SFE shows the content and opens the GitHub page with the file filled in; GitHub then guides you to a pull request.
+**To share yours:** save a profile while the game's subtitles are read well, link it to the game, and press the share button next to it. The program shows the content and opens the GitHub page with the file filled in; GitHub then guides you to a pull request.
 
 | Field | Meaning |
 | --- | --- |

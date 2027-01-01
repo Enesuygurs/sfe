@@ -371,3 +371,13 @@ def test_theme_changes_at_once_and_keeps_the_page(gui):
     gui.change({'tema': 'acik'})
     QTest.qWait(20)
     assert C.bg == '#F1F3EF' and gui.window.current == 'appearance' and set(gui.window.pages) <= {'appearance', 'home'}
+
+
+def test_the_same_name_is_shown_everywhere(gui):
+    import json
+    from pathlib import Path
+    name = 'Subtitles for Everyone'
+    assert gui.window.windowTitle() == name and gui.tray.toolTip().startswith(name + ' ')
+    for path in Path('lang').glob('*.json'):
+        texts = json.loads(path.read_text(encoding='utf-8'))
+        assert name in texts['setup_welcome'] and not any('SFE' in t for t in texts.values()), path.name

@@ -62,6 +62,17 @@ def find_iscc():
     return next((p for p in places if p and os.path.isfile(p)), None)
 
 
+def write_version_info(path, name, version):
+    """Görev Yöneticisi'nde, bildirimlerde ve dosya özelliklerinde görünen ad ve sürüm."""
+    numbers = tuple(int(n) for n in re.findall(r'\d+', version)[:3]) + (0,)
+    fields = {'FileDescription': name, 'ProductName': name, 'CompanyName': 'Enesuygurs', 'FileVersion': version, 'ProductVersion': version,
+              'InternalName': 'SFE', 'OriginalFilename': 'SFE.exe'}
+    strings = ', '.join(f'StringStruct({k!r}, {v!r})' for k, v in fields.items())
+    with open(path, 'w', encoding='utf-8') as f:
+        f.write(f"VSVersionInfo(ffi=FixedFileInfo(filevers={numbers}, prodvers={numbers}), kids=[StringFileInfo([StringTable('040904B0', "
+                f"[{strings}])]), VarFileInfo([VarStruct('Translation', [1033, 1200])])])")
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--cikti', default=os.path.join(ROOT, 'dist'))
@@ -77,8 +88,10 @@ def main():
     work = tempfile.mkdtemp(prefix='sfe_paket_')
     icon = os.path.join(work, 'sfe.ico')
     write_icon(icon, work)
-    args = [os.path.join(ROOT, 'sfe.py'), '--name=SFE', '--windowed', '--noconfirm', f'--icon={icon}', f'--distpath={out}',
-            f'--workpath={work}', f'--specpath={work}', f'--paths={ROOT}', '--exclude-module=tkinter']
+    info = os.path.join(work, 'surum.txt')
+    write_version_info(info, 'Subtitles for Everyone', version)
+    args = [os.path.join(ROOT, 'sfe.py'), '--name=SFE', '--windowed', '--noconfirm', f'--icon={icon}',
+            f'--version-file={info}', f'--distpath={out}', f'--workpath={work}', f'--specpath={work}', f'--paths={ROOT}', '--exclude-module=tkinter']
     for item in DATA:
         target = item if os.path.isdir(os.path.join(ROOT, item)) else '.'
         args.append(f'--add-data={os.path.join(ROOT, item)}{os.pathsep}{target}')
