@@ -100,7 +100,7 @@ class Tray(QSystemTrayIcon):
     def refresh(self):
         paused = self.app.pipeline.paused
         self.setIcon(self.images[paused])
-        self.setToolTip(f"{get_lang('app_title')} – {get_lang('state_paused' if paused else 'state_running')}"[:127])
+        self.setToolTip(f"{cfg.APP_NAME} – {get_lang('state_paused' if paused else 'state_running')}"[:127])
 
 
 class ExtraArea:
@@ -238,7 +238,7 @@ class GuiManager(QObject):
 
     def warn(self, kind):
         self.set_notice(get_lang('warn_' + kind), get_lang('dismiss'), None)
-        self.tray.showMessage('SFE', get_lang('warn_' + kind), self.tray.icon(), 6000)
+        self.tray.showMessage(cfg.APP_NAME, get_lang('warn_' + kind), self.tray.icon(), 6000)
 
     def set_notice(self, text, action, on_click):
         def click():
@@ -382,7 +382,7 @@ class GuiManager(QObject):
         self.window.hide()
         if not self._told_tray:
             self._told_tray = True
-            self.tray.showMessage('SFE', get_lang('tray_minimized'), self.tray.icon(), 3000)
+            self.tray.showMessage(cfg.APP_NAME, get_lang('tray_minimized'), self.tray.icon(), 3000)
 
     def toast(self, text):
         self.window.toast.show_text(text)

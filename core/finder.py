@@ -35,6 +35,7 @@ REFINE = 2.0           # bulunan alanın taşma denetimi; taşma olmadıkça dö
 VERIFY = 4.0           # bulunan alanın doğruluğu arka planda yeniden sınanır
 VERIFY_FOR = 90.0      # tam ekranda bu süre boyunca, sayfa içindeki videoda sürekli
 IDLE = 30.0            # bu kadar süre yeni satır okunmazsa yeniden aranır
+SILENT = 8.0           # eldeki alanda bu kadar süre yeni yazı çıkmadıysa başka yerdeki altyazıya geçilir
 FORGET = 20.0          # bu kadar süre görülmeyen yer unutulur
 BURST = 2.5            # bu süre içinde
 MOVED_ROWS = 4         # bir karede bundan çok satır yer değiştirirse de öyledir
@@ -139,6 +140,11 @@ def region_around(extent, line, size, video=None):
     return round(left), round(top), round(right - left), round(bottom - top)
 
 
+def _was_there(row, before):
+    """Önceki karede de aynı yerde bir satır var mıydı?"""
+    return any(abs(row[1] - b[1]) < 0.4 * row[3] and abs(row[0] + row[2] / 2 - b[0] - b[2] / 2) < row[3] for b in before)
+
+
 def _letters(text):
     """Harf sayısı; Çince ve Japonca imler iki harf sayılır."""
     return sum(1 + (c >= '\u3000') for c in text if c.isalpha())
@@ -146,7 +152,7 @@ def _letters(text):
 
 def _places(recent, height):
     """Değişmelerin kaç ayrı yükseklikte olduğu."""
-    return len({round(top / (0.03 * height)) for _, top in recent})
+    return len({round(bottom / (0.03 * height)) for _, bottom in recent})
 
 
 class Seeker:
@@ -157,7 +163,7 @@ class Seeker:
         self.spots = []
         self.frames = 0
         self.rows = []      # önceki karedeki satırlar
-        self.recent = []    # son değişmeler: (zaman, üst kenar)
+        self.recent = []    # son değişmeler: (zaman, alt kenar)
         self.best = None    # bulunan yer
         self.sure = False   # bulunan yerde en az iki farklı yazı görüldü mü
 
@@ -189,24 +195,33 @@ class Seeker:
         self.frames += 1
         self.spots = [s for s in self.spots if now - s.last_seen < FORGET]
         rows = merge_rows(boxes)
+        before, self.rows = self.rows, rows
         floor = TOP * height
         if video:
             left, top, right, bottom = video
             floor, ceiling = top + VIDEO_TOP * (bottom - top), bottom + BELOW * (bottom - top)
-            rows = [r for r in rows if left < r[0] + r[2] / 2 < right and floor < r[1] + r[3] / 2 < ceiling]
-        before, self.rows = self.rows, rows
-        moved = sum(not any(abs(r[1] - b[1]) < 0.4 * r[3] and abs(r[0] + r[2] / 2 - b[0] - b[2] / 2) < r[3] for b in before) for r in rows)
+
+            def watched(rows):
+                return [r for r in rows if left < r[0] + r[2] / 2 < right and floor < r[1] + r[3] / 2 < ceiling]
+            rows, before = watched(rows), watched(before)
+        moved = sum(not _was_there(r, before) for r in rows)
         if self.frames > 1 and moved > max(MOVED_ROWS, 0.6 * len(rows)):
-            self._restart(rows)
+            if not video:
+                self._restart(self.rows)  # başka bir ekran; videonun içindeyse yalnızca sahne değişmiştir
             return None
         page = len(rows) > PAGE_LINES
-        chosen = [g for g in blocks(rows)
+        parts = [rows]
+        if video:  # videonun altındaki başlık, altyazıyla aynı öbeğe girmesin
+            parts = [[r for r in rows if r[1] + r[3] / 2 <= bottom], [r for r in rows if r[1] + r[3] / 2 > bottom]]
+        chosen = [g for part in parts for g in blocks(part)
                   if all(0.012 < r[3] / height < 0.1 for r in g) and g[0][1] + g[0][3] / 2 > floor and max(r[2] for r in g) > 2 * g[0][3]]
-        events = []
+        events, standing = [], None
         edge = video[3] if video else height  # önce videonun içi, sonra altı; ikisinde de en alttan başlanır
         for group in sorted(chosen, key=lambda g: (g[0][1] > edge, -extent_of(g)[3]))[:MAX_BLOCKS]:
             place = extent_of(group)
             lines = tuple(n for x, y, w, h in group for n in (x, y, x + w, y + h))
+            if self.waiting(group, video) and not events:
+                standing = group
             same = next((s for s in self.spots if len(s.lines) == len(lines) and max(abs(a - b) for a, b in zip(s.lines, lines)) < 0.1 * group[0][3]), None)
             if same:
                 same.last_seen = now
@@ -225,23 +240,46 @@ class Seeker:
             spot.extent = union(spot.extent, extent)
             spot.centers.append((extent[0] + extent[2]) / 2)
             spot.times.append(now)
-            events.append((spot, fresh, text))
+            if old or not all(_was_there(r, before) for r in group):  # ilk kez okunan ama zaten duran yazı değişme değildir
+                events.append((spot, fresh, text))
         if self.frames > 1:
-            self.recent = [r for r in self.recent if now - r[0] < BURST] + [(now, e[0].top) for e in events]
+            self.recent = [r for r in self.recent if now - r[0] < BURST] + [(now, e[0].bottom) for e in events]
             if len(events) > 2 or _places(self.recent, height) > BURST_SPOTS:
-                self._restart(rows)  # her yerde yazı değişiyor: kayan sayfa, jenerik ya da yeni ekran
+                if not video:
+                    self._restart(self.rows)  # her yerde yazı değişiyor: kayan sayfa, jenerik ya da yeni ekran
                 return None
         found = [e for e in events if self._accept(*e, page, height, video)]
         if not found:
-            return None
-        spot = max(found, key=lambda e: (min(len(e[0].texts), 3), e[0].bottom))[0]  # en çok değişen, eşitlikte en alttaki
+            return self._standing(standing, size, video)
+        spot = max(found, key=lambda e: (len(e[2].split()) >= 3, min(len(e[0].texts), 3), e[0].bottom))[0]  # cümle, en çok değişen, en alttaki
         self.sure = len(spot.texts) > 1
         self.best = spot
         return region_around(spot.extent, spot.height, size, video)
 
-    def activity(self, area, now):
-        """Alanın içindeki yerde son 40 saniyede kaç farklı yazı görüldü?"""
-        return max((sum(now - t < 40 for t in s.times) for s in self.spots
+    @staticmethod
+    def waiting(group, video):
+        """Sayfa içindeki videonun altında, tam ortada duran satırlar mı? (arama başladığında ekranda olan altyazı)"""
+        if not video:
+            return False
+        left, top, right, bottom = video
+        x1, y1, x2, y2 = extent_of(group)
+        return abs((x1 + x2 - left - right) / 2) < 0.02 * (right - left) and top + 0.75 * (bottom - top) < y1 and y2 <= bottom
+
+    def _standing(self, group, size, video):
+        """Değişmesi beklenmeden, geçici olarak kabul edilen altyazı; daha iyi bir yer çıkana kadar arama sürer."""
+        if self.best or not group or not video or (video[2] - video[0]) * (video[3] - video[1]) > 0.8 * size[0] * size[1]:
+            return None
+        lines = tuple(n for x, y, w, h in group for n in (x, y, x + w, y + h))
+        spot = next((s for s in self.spots if s.lines and len(s.lines) == len(lines)
+                     and max(abs(a - b) for a, b in zip(s.lines, lines)) < 0.1 * group[0][3]), None)
+        if not spot or not spot.texts or len(spot.texts[-1].split()) < 3:
+            return None
+        self.sure, self.best = False, spot
+        return region_around(spot.extent, spot.height, size, video)
+
+    def activity(self, area, now, span=40):
+        """Alanın içindeki yerde son `span` saniyede kaç farklı yazı görüldü?"""
+        return max((sum(now - t < span for t in s.times) for s in self.spots
                     if area[0] <= s.center <= area[0] + area[2] and area[1] <= (s.top + s.bottom) / 2 <= area[1] + area[3]), default=0)
 
     def _accept(self, spot, fresh, text, page, height, video):
@@ -252,6 +290,12 @@ class Seeker:
         left, top, right, bottom = video or (0, 0, self.width, height)
         middle = (spot.extent[0] + spot.extent[2]) / 2
         off_center = abs(middle - (left + right) / 2) / (right - left)
+        usual = statistics.median_low(spot.centers)
+        aligned = [(w, t) for c, w, t in zip(spot.centers, spot.widths, spot.texts) if abs(c - usual) < 0.4 * spot.height]
+        enough = 2 if all(len(t.split()) >= 3 for _, t in aligned) else 3
+        if len(aligned) >= max(enough, 0.6 * len(spot.texts)) \
+                and max(w for w, _ in aligned) - min(w for w, _ in aligned) > 1.5 * spot.height:
+            return True  # farklı uzunlukta, hep aynı yere ortalanan satırlar: videonun sınırı yanlış bilinse de altyazıdır
         if len(spot.texts) >= (3 if page else 2):
             return off_center < 0.12
         # İlk altyazı: daha önce boş olan yerde, ortada ve altta bir cümle belirdi
@@ -531,7 +575,8 @@ class AutoArea:
             return
         if window == self.window and self.confirmed and now - self._text_time < IDLE:
             there = self.seeker.activity(found, now)
-            if there < 3 or there <= 1.5 * self.seeker.activity(self.area, now):
+            silent = there >= 2 and not self.seeker.activity(self.area, now, SILENT)  # reklam bitti, asıl video başladı
+            if not silent and (there < 3 or there <= 1.5 * self.seeker.activity(self.area, now)):
                 return  # eldeki alan çalışıyor; ancak başka yer açıkça daha çok altyazıya benziyorsa bırakılır
         log.info('Altyazı alanı bulundu')
         # İlk yazıda hemen çevrilir; ikinci yazı da aynı yerde çıkana kadar daha iyi bir yer aranır

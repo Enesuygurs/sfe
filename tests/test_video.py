@@ -45,3 +45,19 @@ def test_still_page_has_no_video():
     for _ in range(8):
         video.update(page(0), [])
     assert video.rect is None
+
+
+def test_glow_around_the_player_is_not_video():
+    """YouTube koyu temada videonun çevresini onun renkleriyle aydınlatır; sınır yine oynatıcıda bulunur."""
+    video = VideoArea()
+    left, top, right, bottom = PLAYER
+    for i in range(8):
+        img = page(i)
+        glow = np.zeros((H, W), np.float32)
+        glow[top:bottom, left:right] = 60
+        glow = cv2.blur(cv2.blur(glow, (241, 241)), (241, 241)).astype(np.uint8)
+        around = np.ones((H, W), bool)
+        around[top:bottom, left:right] = False
+        img[around] = cv2.add(img, cv2.merge([glow] * 4))[around]
+        video.update(img, [])
+    assert not video.full and all(abs(a - b) <= 32 for a, b in zip(video.rect, PLAYER))

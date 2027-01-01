@@ -184,7 +184,7 @@ oyun_profilleri/     shared profiles
 - **Google stops answering:** the endpoint is unofficial and may limit you; wait, or choose another service.
 - **The overlay is not visible in a game:** use borderless or windowed mode; exclusive full screen hides other windows. The program shows a warning when it notices this.
 - **No voice for your language:** add one in Windows Settings under Time & language > Speech.
-- **Hotkeys do not work in a program that runs as administrator:** start SFE as administrator too.
+- **Hotkeys do not work in a program that runs as administrator:** start Subtitles for Everyone as administrator too.
 - **Anything else:** look at `sfe.log` in the data folder.
 
 ## License

@@ -260,3 +260,26 @@ def test_second_line_growing_under_a_longer_one_is_seen():
     before = s.seeker.spots[0].lines
     s.show(line(first, 900, x=500), line('and we go on', 950, x=500))
     assert s.seeker.spots[0].lines != before
+
+
+def test_caption_is_found_although_the_video_edge_is_wrong():
+    """Videonun sınırı yanlış bilinse de farklı uzunlukta, aynı yere ortalanan satırlar altyazıdır; duran yazılar sayılmaz."""
+    from core.finder import Seeker
+    seeker, found = Seeker(), None
+    still = [(1500, 300 + 60 * i, 200, 24) for i in range(12)]  # yandaki liste
+    lines = [('Where did you put the keys', 500), ('It is not over yet, captain', 700), ('We have to leave before dawn', 620)]
+    for i in range(9):
+        text, width = lines[i // 3]
+        boxes = [*still, (560 - width // 2, 800, width, 36)]
+        found = seeker.step(boxes, (1900, 1000), lambda g: text if g[0][1] == 800 else 'side title here', i * 0.8, (0, 0, 1900, 1000)) or found
+    assert found and found[0] < 210 and found[0] + found[2] > 910 and found[1] < 800 < found[1] + found[3]
+
+
+def test_still_text_does_not_block_the_search():
+    """Ekran değiştikten sonra duran yazılar değişme sayılmaz; arama sürekli baştan başlamaz."""
+    from core.finder import Seeker
+    seeker = Seeker()
+    for i in range(6):
+        rows = [(200 + (i == 0) * 300, 400 + 70 * n, 260, 26) for n in range(7)]
+        seeker.step(rows, (1900, 1000), lambda g: f'still line {g[0][1]}', i * 0.8)
+    assert seeker.frames > 3 and not seeker.best

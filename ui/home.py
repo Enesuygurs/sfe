@@ -17,7 +17,7 @@ from .form import SERVICE_NAMES, Page
 from .icons import icon, pixmap
 from .pages import Stage, source_options, to_pixmap
 from .theme import C, font
-from .widgets import Banner, Card, KeyCaps, Select, button, label, row_layout
+from .widgets import Banner, Card, KeyCaps, Segments, Select, button, label, row_layout
 
 RECENT = 4
 
@@ -89,9 +89,10 @@ class HomePage(Page):
         self.toggle.setMinimumWidth(130)
         self.keycap = KeyCaps()
         self.area_button = button(get_lang('home_change_area'), self.app.select_area, name='area')
-        self.find_button = button(get_lang('find_area'), self.app.find_area, 'ghost', 'search')
+        self.area_mode = Segments({get_lang('area_auto'): True, get_lang('area_manual'): False}, self.app.auto_area())
+        self.area_mode.changed.connect(self._area_mode_changed)
         self.stats = label('', 'muted', 12)
-        actions = row_layout(self.toggle, self.keycap, self.area_button, self.find_button, None, spacing=10)
+        actions = row_layout(self.toggle, self.keycap, None, self.area_button, self.area_mode, spacing=10)
         layout = row_layout(self.stage, vertical=True, spacing=0, margins=(12, 12, 12, 16))
         layout.addSpacing(16)
         layout.addLayout(row_layout(row_layout(self.state, None, self.stats), self.source, self.translation, vertical=True, spacing=5, margins=(8, 0, 8, 0)))
@@ -154,17 +155,25 @@ class HomePage(Page):
         self.toggle.setText(get_lang('home_start' if paused else 'menu_pause'))
         self.toggle.setIcon(icon('play' if paused else 'pause', C.accent_ink, gap=5))
         self.toggle.setVisible(region)
-        self.area_button.setText(get_lang('home_pick_area' if auto else 'home_change_area' if region else 'menu_select_area'))
+        self.area_button.setText(get_lang('home_change_area' if region else 'menu_select_area'))
         self.area_button.setProperty('kind', '' if region else 'primary')
         self.area_button.setIcon(icon('area', C.text if region else C.accent_ink, gap=5))
         self.area_button.style().polish(self.area_button)
-        self.find_button.setVisible(rapid.installed() and not auto)
+        self.area_button.setVisible(not auto)
+        self.area_mode.set(auto)
+        self.area_mode.setVisible(rapid.installed())
         self.keycap.set(SETTINGS['durdur_devam_et' if region else 'alan_sec'])
         if paused:
             self.app.last_event = None
         self.show_quota()
         self._show_texts()
         self._tick()
+
+    def _area_mode_changed(self, auto):
+        if auto:
+            self.app.find_area()
+        else:
+            self.app.select_area()  # vazgeçilirse otomatik kalır: update_state anahtarı geri alır
 
     def show_quota(self):
         usage = self.app.quota if SETTINGS['ceviri_servis'] == 'deepl' and SETTINGS['api_anahtari'] else None

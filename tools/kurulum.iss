@@ -6,12 +6,12 @@
 
 [Setup]
 AppId={{8E1B6C0A-4F0E-4B7E-9C5D-5F2A7B1D3E90}
-AppName=SFE
+AppName=Subtitles for Everyone
 AppVersion={#Surum}
 AppPublisherURL=https://github.com/Enesuygurs/sfe
 AppPublisher=Enesuygurs
 DefaultDirName={autopf}\SFE
-DefaultGroupName=SFE
+DefaultGroupName=Subtitles for Everyone
 DisableProgramGroupPage=yes
 PrivilegesRequired=lowest
 ArchitecturesAllowed=x64compatible
@@ -41,16 +41,18 @@ Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{
 
 [InstallDelete]
 Type: filesandordirs; Name: "{app}\_internal"
+; 2.2.0 ve öncesinin Başlat menüsü kısayolu "SFE" adındaydı
+Type: files; Name: "{autoprograms}\SFE.lnk"
 
 [Files]
 Source: "{#Kaynak}\*"; DestDir: "{app}"; Excludes: "config.ini,*.log"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]
-Name: "{autoprograms}\SFE"; Filename: "{app}\SFE.exe"
-Name: "{autodesktop}\SFE"; Filename: "{app}\SFE.exe"; Tasks: desktopicon
+Name: "{autoprograms}\Subtitles for Everyone"; Filename: "{app}\SFE.exe"
+Name: "{autodesktop}\Subtitles for Everyone"; Filename: "{app}\SFE.exe"; Tasks: desktopicon
 
 [Registry]
 Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueName: "SFE"; Flags: uninsdeletevalue dontcreatekey
 
 [Run]
-Filename: "{app}\SFE.exe"; Description: "{cm:LaunchProgram,SFE}"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\SFE.exe"; Description: "{cm:LaunchProgram,Subtitles for Everyone}"; Flags: nowait postinstall skipifsilent

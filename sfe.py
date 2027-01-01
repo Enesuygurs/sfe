@@ -60,19 +60,19 @@ class App:
                 self.gui.show_window()
             if SETTINGS['baslangicta_baslat'] and self.gui.can_run():
                 self.pipeline.set_paused(False)
-        log.info('SFE %s başladı', cfg.APP_VERSION)
+        log.info('%s %s başladı', cfg.APP_NAME, cfg.APP_VERSION)
         try:
             self.gui.run()
         finally:
             self.hotkeys.unregister()
-            log.info('SFE kapandı')
+            log.info('%s kapandı', cfg.APP_NAME)
 
 
 def main():
     if sys.platform == 'win32':  # görev çubuğunda Python yerine kendi simgesi görünür
         ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID('SFE.SubtitlesForEveryone')
     if not acquire_single_instance():
-        ctypes.windll.user32.MessageBoxW(None, get_lang('already_running'), get_lang('app_title'), 0x40)
+        ctypes.windll.user32.MessageBoxW(None, get_lang('already_running'), cfg.APP_NAME, 0x40)
         return
     setup_logging(cfg.DATA_DIR, lambda: [SETTINGS.get(k) for k in cfg.SECRET_KEYS])
     App().run()

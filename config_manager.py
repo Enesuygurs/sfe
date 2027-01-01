@@ -12,7 +12,8 @@ import threading
 from dataclasses import dataclass
 from typing import Any, Optional, Tuple
 
-APP_VERSION = '2.2.0'
+APP_NAME = 'Subtitles for Everyone'   # her dilde aynıdır
+APP_VERSION = '2.2.1'
 
 
 def _app_dir():

@@ -3,6 +3,7 @@ from PySide6.QtCore import QCoreApplication, QEvent, QPointF, QRectF, QSize, Qt
 from PySide6.QtGui import QColor, QKeySequence, QPainter, QShortcut
 from PySide6.QtWidgets import QAbstractButton, QButtonGroup, QHBoxLayout, QLabel, QSizePolicy, QStackedWidget, QVBoxLayout, QWidget
 
+import config_manager as cfg
 from config_manager import SETTINGS, get_lang
 from core.winapi import exclude_from_capture
 from .files import FilePage
@@ -148,7 +149,7 @@ class MainWindow(FramelessWindow):
 
     def build(self):
         self.clear()
-        self.setWindowTitle('SFE')
+        self.setWindowTitle(cfg.APP_NAME)
         shell = QWidget()
         side = QWidget(objectName='side')
         side.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
