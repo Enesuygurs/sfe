@@ -121,7 +121,7 @@ def test_import_ignores_unknown_and_keeps_key(config_dir):
 
 
 def test_profiles(config_dir):
-    cfg.SETTINGS.update(top=10, width=300, height=50, alan_sec='f2')
+    cfg.SETTINGS.update(otomatik_alan=False, top=10, width=300, height=50, alan_sec='f2')
     name = cfg.save_profile('Oyun/1')
     assert cfg.list_profiles() == [name]
     cfg.SETTINGS.update(top=99, alan_sec='f8')
@@ -156,17 +156,18 @@ def test_extra_regions_and_new_hotkey(config_dir):
     assert cfg.SETTINGS['alan_sec'] == 'f7' and cfg.SETTINGS['alan_cevir'] == ''
 
 
-def test_llm_key_is_secret(config_dir, tmp_path):
-    cfg.SETTINGS['llm_anahtari'] = 'cok-gizli-llm'
-    path = tmp_path / 'a.json'
-    cfg.export_settings(str(path))
-    cfg.save_profile('Gizli')
-    try:
-        assert 'cok-gizli-llm' not in path.read_text(encoding='utf-8') + open(cfg._profile_path('Gizli'), encoding='utf-8').read()
-    finally:
-        cfg.delete_profile('Gizli')
-    cfg.SETTINGS['anahtari_koru'] = True
-    cfg.save_settings()
-    assert 'cok-gizli-llm' not in open(cfg.CONFIG_FILE, encoding='utf-8').read()
+def test_retired_settings_leave_no_secret_behind(config_dir):
+    with open(cfg.CONFIG_FILE, 'w', encoding='utf-8') as f:
+        f.write('[Genel]\nceviri_servis = libretranslate\nlibretranslate_adresi = http://x\nllm_anahtari = cok-gizli\nllm_anahtari_korumali = cok-gizli\nhedef_dil = DE\n')
     cfg.load_settings()
-    assert cfg.SETTINGS['llm_anahtari'] == 'cok-gizli-llm'
+    assert cfg.SETTINGS['ceviri_servis'] == 'deepl' and cfg.SETTINGS['hedef_dil'] == 'DE'
+    cfg.save_settings()
+    text = open(cfg.CONFIG_FILE, encoding='utf-8').read()
+    assert 'cok-gizli' not in text and 'libretranslate' not in text
+
+
+def test_area_choice_of_older_settings():
+    old = cfg.settle_area({'left': 5, 'top': 6, 'width': 300, 'height': 40})
+    assert old['otomatik_alan'] is False and old['width'] == 300
+    assert cfg.settle_area({'otomatik_alan': True, 'left': 5, 'top': 6, 'width': 300, 'height': 40})['width'] == 0
+    assert 'otomatik_alan' not in cfg.settle_area({'width': 0, 'height': 0})

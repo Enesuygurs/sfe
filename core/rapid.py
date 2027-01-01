@@ -72,6 +72,28 @@ class RapidEngine:
             result.append((min(xs) - BORDER, min(ys) - BORDER, max(xs) - min(xs), max(ys) - min(ys), text, float(score) * 100))
         return result
 
+    def detect(self, img):
+        """Yalnızca yazıların yerleri: [(x, y, w, h)]. Görüntü önce küçültülür; kütüphane kendi sınır ayarını uygulamıyor."""
+        scale = min(1.0, SIDE / max(img.shape[:2]))
+        small = img[:, :, :3]
+        if scale < 1:
+            small = cv2.resize(small, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA)
+        small = cv2.copyMakeBorder(small, BORDER, BORDER, BORDER, BORDER, cv2.BORDER_REPLICATE)
+        with self._lock:
+            found, _ = self._ocr.text_det(small)
+        result = []
+        for points in found if found is not None else ():
+            (x1, y1), (x2, y2) = points.min(axis=0), points.max(axis=0)
+            result.append(((x1 - BORDER) / scale, (y1 - BORDER) / scale, (x2 - x1) / scale, (y2 - y1) / scale))
+        return result
+
+    def recognise(self, img):
+        """Tek satırlık görüntüdeki metin ve güveni (0-100)."""
+        with self._lock:
+            found, _ = self._ocr(cv2.cvtColor(img, cv2.COLOR_BGRA2BGR), use_det=False, use_cls=False)
+        text, score = found[0] if found else ('', 0)
+        return text, float(score) * 100
+
     def read(self, img):
         lines = order_lines(self.boxes(img))
         words = [b for line in lines for b in line]

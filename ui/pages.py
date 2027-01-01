@@ -1,24 +1,28 @@
 """Ayar sayfaları."""
+import logging
 import os
 import threading
 
 import cv2
 import numpy as np
-from PySide6.QtCore import QObject, QPointF, QRectF, QSize, Qt, QTimer, Signal
-from PySide6.QtGui import QColor, QFontDatabase, QImage, QLinearGradient, QPainter, QPainterPath, QPixmap, QPolygonF
-from PySide6.QtWidgets import QAbstractButton, QFileDialog, QHBoxLayout, QLineEdit, QMenu, QSizePolicy, QWidget
+from PySide6.QtCore import QObject, QPointF, QRectF, QSize, Qt, QTimer, QUrl, Signal
+from PySide6.QtGui import QColor, QDesktopServices, QFontDatabase, QImage, QLinearGradient, QPainter, QPainterPath, QPixmap, QPolygonF
+from PySide6.QtWidgets import QAbstractButton, QApplication, QFileDialog, QHBoxLayout, QLineEdit, QMenu, QSizePolicy, QWidget
 
 import config_manager as cfg
 from config_manager import SETTINGS, get_lang
-from core import imaging
+from core import gallery, imaging, rapid
 from core.languages import SOURCE_LANGUAGES, download_language, installed_languages
 from core.ocr import OcrError
-from core.translate import DeepLService, GoogleService, LibreTranslateService, TranslationError
+from core.translate import DeepLService, GoogleService, TranslationError
 from core.winapi import autostart_enabled, open_programs, set_autostart
-from .form import SERVICE_NAMES, Page, TextArea, TextField, label_text
-from .overlay import Artwork
+from .form import SERVICE_NAMES, Page, TextField, label_text
+from .overlay import Artwork, main_monitor, monitor_for, monitors
 from .theme import C, font
 from .widgets import (Card, Confirm, KeyField, RangeSlider, Row, Segments, Switch, box, button, label, row_layout)
+
+log = logging.getLogger('sfe.arayuz')
+GALLERY_ROWS = 30
 
 
 class Worker(QObject):
@@ -163,12 +167,12 @@ class TranslationPage(Page):
         self.section('group_languages')
         self.download_button = button(get_lang('settings_download_language'), self.download, name='import')
         self.source_row = self.select('kaynak_dil', source_options(), 'desc_source', extra=self.download_button)
+        self.switch('otomatik_dil', 'desc_auto_language')
         self.select('hedef_dil', cfg.SUPPORTED_TARGET_LANGUAGES)
 
         card = self.section('group_service')
         self.services = {}
-        for name, hint in (('deepl', 'svc_deepl_desc'), ('google', 'svc_google_desc'), ('libretranslate', 'svc_libre_desc'),
-                           ('llm', 'svc_llm_desc')):
+        for name, hint in (('deepl', 'svc_deepl_desc'), ('google', 'svc_google_desc')):
             row = self.services[name] = card.add(ServiceRow(SERVICE_NAMES[name], get_lang(hint)))
             row.clicked.connect(lambda _=False, n=name: (self.app.change({'ceviri_servis': n}), self._show_service()))
         self.fields['ceviri_servis'] = lambda _v: self._show_service()
@@ -177,24 +181,13 @@ class TranslationPage(Page):
         eye = button('', lambda: self._toggle_key(key), 'ghost', 'reading')
         eye.setToolTip(get_lang('settings_show_key'))
         self.key = key
-        libre = TextField(SETTINGS['libretranslate_adresi'], 280)
-        choose = button(get_lang('llm_list'), lambda: self._list_models(choose))
-        llm_key = TextField(SETTINGS['llm_anahtari'], 280, password=True)
         deepl_row = self.field('api_anahtari', key, extra=eye)
-        llm = [self.field('llm_adresi', TextField(SETTINGS['llm_adresi'], 280)),
-               self.field('llm_modeli', TextField(SETTINGS['llm_modeli'], 280), extra=choose),
-               self.field('llm_anahtari', llm_key, 'desc_llm_key'),
-               self.field('llm_notu', TextArea(SETTINGS['llm_notu']), 'desc_llm_notes', below=True)]
         shared = [self.number('baglam_satir_sayisi', zero=True, hint='desc_context'), self.segments('deepl_uslup')]
-        self.rows = {'deepl': [deepl_row, *shared],
-                     'libretranslate': [self.field('libretranslate_adresi', libre)], 'google': [], 'llm': llm + shared}
-        protect = self.switch('anahtari_koru', 'desc_protect_key')
-        self.rows['deepl'].append(protect)
-        self.rows['llm'].append(protect)
+        self.rows = {'deepl': [deepl_row, *shared, self.switch('anahtari_koru', 'desc_protect_key')], 'google': []}
         self.test_row = Row('', button(get_lang('settings_test_service'), self.test))
         self.test_row.title.setText(get_lang('service_check'))
         card.add(self.test_row)
-        self.select('yedek_servis', {get_lang('opt_none'): 'yok', **{v: k for k, v in SERVICE_NAMES.items()}}, 'desc_fallback')
+        self.switch('otomatik_gecis', 'desc_auto_switch')
 
         self.section('group_cache')
         self.number('onbellek_boyutu', 100, zero=True, hint='desc_cache')
@@ -217,21 +210,6 @@ class TranslationPage(Page):
         hint.style().polish(hint)
         hint.setVisible(bool(text))
 
-    def _list_models(self, anchor):
-        settings = dict(SETTINGS)
-
-        def done(result):
-            menu = popup_menu(self)
-            if isinstance(result, Exception) or not result:
-                kind = getattr(result, 'kind', '')
-                text = get_lang('translation_error_' + kind) if kind else get_lang('llm_none')
-                menu.addAction(text).setEnabled(False)
-            else:
-                for name in result:
-                    menu.addAction(name, lambda n=name: (self.app.change({'llm_modeli': n}), self.fields['llm_modeli'](n)))
-            menu.exec(anchor.mapToGlobal(anchor.rect().bottomLeft()))
-        Worker(self, lambda: self.app.translator.service('llm', settings).models(), done)
-
     def _toggle_key(self, field):
         hidden = field.echoMode() == QLineEdit.EchoMode.Password
         field.setEchoMode(QLineEdit.EchoMode.Normal if hidden else QLineEdit.EchoMode.Password)
@@ -250,12 +228,11 @@ class TranslationPage(Page):
 
     def test(self):
         """DeepL için yalnızca kullanım bilgisi sorulur, kota harcanmaz."""
-        name, key, url = SETTINGS['ceviri_servis'], self.key.text().strip(), SETTINGS['libretranslate_adresi']
+        name, key = SETTINGS['ceviri_servis'], self.key.text().strip()
         self._status(get_lang('service_testing'))
 
         def work():
-            service = {'deepl': lambda: DeepLService(key), 'google': GoogleService,
-                       'libretranslate': lambda: LibreTranslateService(url)}[name]()
+            service = DeepLService(key) if name == 'deepl' else GoogleService()
             try:
                 if name == 'deepl':
                     used, limit = service.usage()
@@ -346,6 +323,9 @@ class ReadingPage(Page):
         body.layout().addLayout(foot)
         card.add(body)
         self.column.addWidget(card)
+
+        self.section('group_area')
+        self.switch('otomatik_alan', 'desc_auto_area').set_shown(rapid.installed())
 
         self.section('group_image')
         self.select('isleme_modu', width=290)
@@ -454,9 +434,9 @@ class ReadingPage(Page):
 
     def _tick(self):
         if not imaging.region_valid(SETTINGS):
-            self.stage.show_image(None, get_lang('home_no_region'))
+            self.stage.show_image(None, get_lang('home_auto_area' if self.app.auto_area() else 'home_no_region'))
             self.processed.show_image(None)
-            self.read_text.setText(get_lang('ocr_error_bolge'))
+            self.read_text.setText('' if self.app.auto_area() else get_lang('ocr_error_bolge'))
             self.read_info.setText('')
             return
         if self._busy:
@@ -539,7 +519,11 @@ class Scene(QWidget):
         p.setPen(QColor('#FFFFFF'))
         p.drawText(subtitle, Qt.AlignmentFlag.AlignCenter, SAMPLE)
         mode = s['konum_modu']
-        art = Artwork([{'text': get_lang('preview_sample'), 'source': SAMPLE}], s, (w - 60) * s['azami_genislik'] / 100,
+        name = get_lang('preview_name')
+        sample = {'text': get_lang('preview_sample'), 'source': SAMPLE}
+        if s['konusani_ayir']:
+            sample.update(text=f"{name}: {sample['text']}", names=[name])
+        art = Artwork([sample], s, (w - 60) * s['azami_genislik'] / 100,
                       (subtitle.width(), subtitle.height()) if mode == 'bolge_uzeri' else None)
         y = {'serbest': min(26 + min(60, max(0, s['ekran_ust_bosluk'] / 14)), subtitle.top() - art.height - 6), 'bolge_ustu': subtitle.top() - art.height - 8,
              'bolge_alti': h - art.height - 6, 'bolge_uzeri': subtitle.center().y() - art.height / 2}[mode]
@@ -573,13 +557,17 @@ class AppearancePage(Page):
         self.slider('kontur_kalinligi', unit=' px')
         self.outline_row = self.color('kontur_rengi')
 
+        self.section('group_speaker')
+        self.switch('konusani_ayir', 'desc_speakers')
+        self.name_row = self.color('isim_rengi')
+
         self.section('group_box')
         self.switch('arka_plan_goster')
         self.box_rows = [self.color('arka_plan_rengi'), self.slider('seffaflik', 0.01, '%', step=5),
                          self.slider('kose_yuvarlama', unit=' px')]
 
         self.section('settings_position')
-        self.select('konum_modu', width=300)
+        self.select('konum_modu', width=300, hint='desc_cover')
         self.margin_row = self.number('ekran_ust_bosluk', 5, 'px', hint='desc_top_margin')
         self.slider('azami_genislik', unit='%', step=5, hint='desc_max_width')
         self.lines_row = self.number('azami_satir')
@@ -590,20 +578,17 @@ class AppearancePage(Page):
         self.switch('kaynagi_goster')
         self.switch('tiklama_gecirgen', 'desc_click_through')
 
-        self.section('settings_region_indicator')
-        self.segments('bolge_gostergesi', hint='desc_region')
-        self.shade_row = self.slider('tarama_arkaplan_opaklik', 0.01, '%', step=5)
         self.changed(())
 
     def changed(self, _keys):
         self.scene.update()
         s = SETTINGS
         self.outline_row.set_shown(s['kontur_kalinligi'] > 0)
+        self.name_row.set_shown(s['konusani_ayir'])
         for row in self.box_rows:
             row.set_shown(s['arka_plan_goster'])
         self.margin_row.set_shown(s['konum_modu'] == 'serbest')
         self.lines_row.set_shown(s['konum_modu'] != 'bolge_uzeri')
-        self.shade_row.set_shown(s['bolge_gostergesi'] == 'golge')
 
     def refresh(self):
         super().refresh()
@@ -785,6 +770,92 @@ class ProfilesPage(Page):
         self.switch('otomatik_profil', 'desc_auto_profile')
         self._list()
 
+        self.section('group_gallery')
+        self.gallery_button = button(get_lang('gallery_get'), self.load_gallery, name='import')
+        self.card.add(Row(get_lang('gallery_title'), self.gallery_button, get_lang('gallery_hint')))
+        self.gallery_search = QLineEdit(placeholderText=get_lang('gallery_search'), clearButtonEnabled=True)
+        self.gallery_search.textChanged.connect(lambda _t: self._show_gallery())
+        self.column.addWidget(self.gallery_search)
+        self.gallery_holder = row_layout(vertical=True)
+        self.column.addLayout(self.gallery_holder)
+        self.titles = None
+        self._show_gallery()
+
+    # --- Hazır oyun profilleri ---
+
+    def load_gallery(self):
+        self.gallery_button.setEnabled(False)
+
+        def done(result):
+            self.gallery_button.setEnabled(True)
+            if isinstance(result, Exception):
+                self.app.toast(get_lang('gallery_failed'))
+            else:
+                self.titles = result
+                self._show_gallery()
+        Worker(self, gallery.titles, done)
+
+    def _show_gallery(self):
+        while self.gallery_holder.count():
+            self.gallery_holder.takeAt(0).widget().deleteLater()
+        self.gallery_search.setVisible(bool(self.titles))
+        if self.titles is None:
+            return
+        query = self.gallery_search.text().casefold()
+        found = [t for t in self.titles if query in t.casefold()]
+        card = Card()
+        for title in found[:GALLERY_ROWS]:
+            card.add(Row(title, button(get_lang('gallery_add'), lambda t=title: self._add_shared(t), name='plus')))
+        if not found or len(found) > GALLERY_ROWS:
+            text = get_lang('gallery_more', count=len(found) - GALLERY_ROWS) if found else get_lang('history_no_match' if self.titles else 'gallery_empty')
+            note = label(text, 'faint', 13)
+            note.setContentsMargins(18, 18, 18, 18)
+            card.column.addWidget(note)
+        self.gallery_holder.addWidget(card)
+
+    def _add_shared(self, title):
+        def done(result):
+            if isinstance(result, Exception):
+                self.app.toast(get_lang('gallery_failed'))
+            elif title in cfg.list_profiles():
+                Confirm(self.window(), get_lang('gallery_overwrite', name=title), '', get_lang('profiles_update'),
+                        lambda: self.install_shared(title, result), danger=False)
+            else:
+                self.install_shared(title, result)
+        Worker(self, lambda: gallery.fetch(title), done)
+
+    def install_shared(self, title, data):
+        """İndirilen profili bu ekrana uyarlayıp profillerin arasına koyar; kullanıcı "Yükle" diyene ya da oyunu açana kadar etkin olmaz."""
+        try:
+            values, game = gallery.convert(data, main_monitor(), SETTINGS['hedef_dil'])
+            if game and cfg.profile_games().get(game, title) != title:
+                game = ''  # bu oyuna kullanıcının kendi profili bağlı
+            cfg.store_profile(title, values, game)
+        except (OSError, ValueError, AttributeError) as e:
+            log.warning('Profil eklenemedi: %s', type(e).__name__)
+            self.app.toast(get_lang('gallery_invalid'))
+            return
+        self._list()
+        self.app.toast(get_lang('gallery_added', name=title))
+
+    def _share(self, name):
+        """Dosyanın içeriği gösterilir; kullanıcı onaylarsa GitHub sayfası açılır. Göndermeyi kullanıcı orada kendisi yapar."""
+        values = cfg.read_profile(name)
+        region = {k: values.get(k, 0) for k in ('left', 'top', 'width', 'height')}
+        text = gallery.dump(gallery.build(values, cfg.profile_game(name), monitor_for(region, monitors())))
+        if not gallery.valid_title(name):
+            self.app.toast(get_lang('gallery_bad_name'))
+            return
+
+        def accept():
+            url, complete = gallery.share_url(name, text)
+            if not complete:
+                QApplication.clipboard().setText(text)
+                self.app.toast(get_lang('gallery_pasted'))
+            QDesktopServices.openUrl(QUrl(url))
+        Confirm(self.window(), get_lang('gallery_share_title', name=name), get_lang('gallery_share_desc'), get_lang('gallery_share_open'),
+                accept, danger=False, content=text)
+
     def _list(self):
         while self.holder.count():
             self.holder.takeAt(0).widget().deleteLater()
@@ -793,10 +864,12 @@ class ProfilesPage(Page):
         for name in names:
             game = cfg.profile_game(name)
             link = button(get_lang('profile_link'), kind='ghost')
+            share = button('', lambda n=name: self._share(n), 'ghost', 'share')
+            share.setToolTip(get_lang('gallery_share'))
             link.clicked.connect(lambda _=False, n=name, b=link: self._link(n, b))
             card.add(Row(name, box(link, button(get_lang('profiles_load'), lambda n=name: self.app.load_profile(n)),
                                    button(get_lang('profiles_update'), lambda n=name: self._save(n), 'ghost'),
-                                   button('', lambda n=name: self._delete(n), 'ghost', 'trash')),
+                                   share, button('', lambda n=name: self._delete(n), 'ghost', 'trash')),
                          get_lang('profile_linked', game=game) if game else ''))
         if not names:
             empty = label(get_lang('profiles_empty'), 'faint', 13)
@@ -880,7 +953,6 @@ class GeneralPage(Page):
 
         self.section('group_data')
         self.number('gecmis_boyutu', 100, hint='desc_history_size')
-        self.switch('ayrintili_gunluk', 'desc_verbose')
         self.action(get_lang('settings_open_folder'), get_lang('open'), lambda: os.startfile(cfg.DATA_DIR),
                     get_lang('desc_folder'), 'folder')
         self.card.add(Row(get_lang('settings_transfer'), box(

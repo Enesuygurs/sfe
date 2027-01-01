@@ -19,6 +19,8 @@ SHAPES = {
     'general': '<path d="M4 7.5h8.5M17.5 7.5H20M4 16.5h2.5M11.5 16.5H20"/><circle cx="15" cy="7.5" r="2.4"/><circle cx="9" cy="16.5" r="2.4"/>',
     'sound': '<path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5z"/><path d="M15.3 9a4.2 4.2 0 0 1 0 6M17.8 6.5a7.8 7.8 0 0 1 0 11"/>',
     'words': '<path d="M5 19V6.5A2.5 2.5 0 0 1 7.5 4H19v13H7.2A2.2 2.2 0 0 0 5 19.2 1.8 1.8 0 0 0 6.8 21H19"/><path d="M9.5 8.5h5.5"/>',
+    'subtitles': '<path d="M13.5 3.5h-7v17h11v-13zM13.5 3.5v4h4M9 12.5h6M9 16h3.5"/>',
+    'share': '<circle cx="6.5" cy="12" r="2.5"/><circle cx="17" cy="6" r="2.5"/><circle cx="17" cy="18" r="2.5"/><path d="M8.8 10.8l6-3.5M8.8 13.2l6 3.5"/>',
     'play': '<path d="M8 5.6v12.8L18.5 12z" fill="currentColor"/>',
     'pause': '<path d="M8.5 6v12M15.5 6v12" stroke-width="3"/>',
     'plus': '<path d="M12 5v14M5 12h14"/>',

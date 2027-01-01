@@ -1,4 +1,4 @@
-"""Çeviri katmanı ve tarama bölgesi göstergesi.
+"""Çeviri katmanı.
 
 Ayarlardaki ve `mss`teki koordinatlar fiziksel pikseldir; Qt ise ekran ölçeğine bölünmüş birim kullanır. Dönüşüm yalnızca
 `to_logical` ve `Overlay` içindedir.
@@ -6,6 +6,8 @@ Ayarlardaki ve `mss`teki koordinatlar fiziksel pikseldir; Qt ise ekran ölçeği
 import logging
 import math
 import time
+import unicodedata
+from collections import ChainMap
 
 import mss
 from PySide6.QtCore import QPointF, QRect, QRectF, Qt, QTimer, QVariantAnimation
@@ -14,10 +16,12 @@ from PySide6.QtWidgets import QWidget
 
 from config_manager import SETTINGS, extra_regions, save_settings
 from core.imaging import region_valid
+from core.speakers import name_length
 from core.winapi import exclude_from_capture, set_overlay_style
 
 log = logging.getLogger('sfe.katman')
 ALIVE_GRACE = 1.0      # kaynak metin son görüldükten sonra çevirinin ekranda kalma payı
+COVER_WAIT = 3.0       # çeviri bu sürede gelmezse gerçek altyazının örtüsü kalkar
 PAD_X, PAD_Y, GAP = 18, 8, 6
 FLAGS = (Qt.WindowType.Tool | Qt.WindowType.FramelessWindowHint | Qt.WindowType.WindowStaysOnTopHint
          | Qt.WindowType.WindowDoesNotAcceptFocus | Qt.WindowType.NoDropShadowWindowHint)
@@ -41,6 +45,10 @@ def monitor_for(settings, all_monitors):
             if m['left'] <= x < m['left'] + m['width'] and m['top'] <= y < m['top'] + m['height']:
                 return m
     return next((m for m in screens if m.get('is_primary') or (m['left'] == 0 and m['top'] == 0)), screens[0])
+
+
+def main_monitor():
+    return monitor_for({'width': 0, 'height': 0}, monitors())
 
 
 def screen_for(monitor):
@@ -80,16 +88,25 @@ def intersects(x, y, w, h, s):
 
 # --- Çizim (görünüm sayfasındaki önizleme de bunu kullanır) ---
 
+def _right_to_left(text):
+    return any(unicodedata.bidirectional(c) in ('R', 'AL') for c in text)
+
+
 class TextBlock:
     """Ortalanmış, gerekirse satırlara bölünen ve konturlanabilen metin."""
 
-    def __init__(self, text, font, width):
+    def __init__(self, text, font, width, names=()):
+        """names: satır başında ayrı renkle çizilecek adlar ("Mira: ...")."""
         self.font = font
         self.metrics = QFontMetricsF(font)
         self.lines = []  # (metin, genişlik)
+        self.marks = {}  # satır sırası -> adın uzunluğu
         for paragraph in text.splitlines() or ['']:
             layout = QTextLayout(paragraph, font)
             layout.setTextOption(QTextOption(Qt.AlignmentFlag.AlignLeft))
+            name = 0 if _right_to_left(paragraph) else name_length(paragraph, names)
+            if name:
+                self.marks[len(self.lines)] = name
             layout.beginLayout()
             while (line := layout.createLine()).isValid():
                 line.setLineWidth(width)
@@ -99,10 +116,19 @@ class TextBlock:
         self.width = max(w for _, w in self.lines)
         self.height = self.metrics.lineSpacing() * len(self.lines)
 
-    def draw(self, p, center_x, top, color, outline, outline_color):
-        p.setFont(self.font)
+    def _runs(self, center_x, top, color, name_color):
+        """Aynı renkte çizilecek parçalar: (yer, metin, renk)"""
         for i, (text, width) in enumerate(self.lines):
             at = QPointF(center_x - width / 2, top + self.metrics.ascent() + i * self.metrics.lineSpacing())
+            name = text[:self.marks.get(i, 0)]
+            if name:
+                yield at, name, name_color
+                at = at + QPointF(self.metrics.horizontalAdvance(name), 0)
+            yield at, text[len(name):], color
+
+    def draw(self, p, center_x, top, color, outline, outline_color, name_color=None):
+        p.setFont(self.font)
+        for at, text, color in self._runs(center_x, top, color, name_color or color):
             if outline:
                 path = QPainterPath()
                 path.addText(at, self.font, text)
@@ -133,7 +159,7 @@ class Artwork:
         small.setUnderline(False)
         self.boxes, y = [], 0.0
         for item in items:
-            blocks = [TextBlock(item['text'], font, max_width - 2 * PAD_X)]
+            blocks = [TextBlock(item['text'], font, max_width - 2 * PAD_X, item.get('names', ()))]
             if s['kaynagi_goster'] and item['source']:
                 blocks.insert(0, TextBlock(item['source'], small, max_width - 2 * PAD_X))
             w = max(b.width for b in blocks) + 2 * PAD_X
@@ -161,7 +187,7 @@ class Artwork:
             for i, block in enumerate(blocks):
                 if i < len(blocks) - 1:
                     p.setOpacity(p.opacity() * 0.78)
-                block.draw(p, rect.center().x(), at, s['font_rengi'], s['kontur_kalinligi'], s['kontur_rengi'])
+                block.draw(p, rect.center().x(), at, s['font_rengi'], s['kontur_kalinligi'], s['kontur_rengi'], s['isim_rengi'])
                 if i < len(blocks) - 1:
                     p.setOpacity(p.opacity() / 0.78)
                 at += block.height
@@ -219,52 +245,11 @@ class _Surface(QWidget):
         self._mouse and self._mouse('release', event)
 
 
-class RegionIndicator:
-    """Taranan bölgeyi gösterir. Gölge yakalamaya girmez; köşeler zaten bölgenin dışına çizilir."""
-    MARGIN = 7
-
-    def __init__(self, settings=SETTINGS):
-        self.s = settings
-        self.active = False
-        self.shade = _Surface(lambda p, w: p.fillRect(w.rect(), QColor('#000000')), glass=False)
-        self.frame = _Surface(self._draw_frame, glass=True)
-
-    def _draw_frame(self, p, w):
-        area = QRectF(w.rect()).adjusted(3, 3, -3, -3)
-        brackets(p, area, QColor(0, 0, 0, 150), width=5)
-        brackets(p, area, '#BDEB3D')
-
-    @property
-    def visible(self):
-        return self.shade.isVisible() or self.frame.isVisible()
-
-    def set_active(self, active):
-        self.active = active
-        self.refresh()
-
-    def hide(self):
-        self.shade.hide()
-        self.frame.hide()
-
-    def refresh(self):
-        s, style = self.s, self.s['bolge_gostergesi']
-        self.hide()
-        if not self.active or style == 'yok' or not region_valid(s):
-            return
-        screen = screen_for(monitor_for(s, monitors()))
-        rect = to_logical(s['left'], s['top'], s['width'], s['height'], screen)
-        if style == 'golge' and self.shade.excluded:
-            self.shade.setWindowOpacity(max(0.01, min(0.99, s['tarama_arkaplan_opaklik'])))
-            self.shade.put(rect, click_through=True)
-        else:  # eski Windows: gölge yakalanırdı
-            m = self.MARGIN
-            self.frame.put(rect.adjusted(-m, -m, m, m), click_through=True)
-
-
 class TranslationOverlay:
     def __init__(self, settings=SETTINGS):
         self.s = settings
-        self.items = []       # en yenisi başta: {text, source, death}
+        self.items = []       # en yenisi başta: {text, source, death, names}
+        self._cover = None    # gerçek altyazının ekrandaki yeri (sol, üst, genişlik, yükseklik)
         self.hidden = False   # kullanıcı kısayolla gizledi
         self.glass = _Surface(self._paint, True, self._mouse)
         self.solid = _Surface(self._paint, False, self._mouse)
@@ -281,7 +266,7 @@ class TranslationOverlay:
 
     @property
     def texts(self):
-        return [item['text'] for item in self.items]
+        return [item['text'] for item in self.items if not item.get('blank')]
 
     @property
     def visible(self):
@@ -291,22 +276,42 @@ class TranslationOverlay:
         self._monitors = monitors()
         self.redraw()
 
-    def add(self, text, source='', replace=False, life=None):
+    def add(self, text, source='', replace=False, life=None, names=()):
+        self._drop_blank()
         death = time.monotonic() + (life or self.s['ceviri_omru'])
         if self.items and self.items[0]['text'] == text:
             self.items[0]['death'] = death
             return
         if replace and self.items:
             self.items.pop(0)
-        self.items.insert(0, {'text': text, 'source': source, 'death': death})
+        self.items.insert(0, {'text': text, 'source': source, 'death': death, 'names': names})
         self.redraw()
+        self._start_timer()
+
+    def _start_timer(self):
         if not self._timer.isActive():
             self._ticked = time.monotonic()
             self._timer.start()
 
+    def cover(self, box, keep):
+        """Gerçek altyazı box'ta belirdi: çevirisi gelene kadar üstü boş kutuyla örtülür. keep: eldeki çeviri kalsın."""
+        self._cover = box
+        if not keep or not self.items:
+            self.items = [{'text': '', 'source': '', 'death': time.monotonic() + COVER_WAIT, 'names': (), 'blank': True}]
+        self.redraw()
+        self._start_timer()
+
+    def _drop_blank(self):
+        self.items = [item for item in self.items if not item.get('blank')]
+
+    def uncover(self):
+        """Çeviri gelmeyecek: gerçek altyazı yeniden görünsün."""
+        self._drop_blank()
+        self.redraw()
+
     def keep_alive(self):
         """Kaynak metin hâlâ ekrandaysa çevirisi de ekranda kalır."""
-        if self.items and self.s['kaynak_ekrandayken_goster']:
+        if self.items and self.s['kaynak_ekrandayken_goster'] and not self.items[0].get('blank'):
             limit = time.monotonic() + ALIVE_GRACE + self.s['kontrol_araligi']
             self.items[0]['death'] = max(self.items[0]['death'], limit)
 
@@ -351,11 +356,14 @@ class TranslationOverlay:
         screen = screen_for(monitor)
         ratio = screen.devicePixelRatio()
         over_region = s['konum_modu'] == 'bolge_uzeri' and region_valid(s)
+        if over_region and self._cover and intersects(*self._cover, s):
+            s = ChainMap(dict(zip(('left', 'top', 'width', 'height'), self._cover)), s)  # bütün alan değil, yalnızca yazı örtülür
         cover = (s['width'] / ratio + 2, s['height'] / ratio + 2) if over_region else None
         items = self.items[:1 if over_region else s['azami_satir']]
         if s['konum_modu'] == 'bolge_ustu':
             items = items[::-1]  # en yenisi altyazıya en yakın dursun
-        self._art = art = Artwork(items, s, monitor['width'] / ratio * s['azami_genislik'] / 100, cover)
+        room = monitor['width'] / ratio * s['azami_genislik'] / 100
+        self._art = art = Artwork(items, s, max(room, cover[0]) if cover else room, cover)
         w, h = math.ceil(art.width * ratio), math.ceil(art.height * ratio)
         x, y = place((w, h), s, monitor)
         # Bölgeye değiyorsa program kendi çevirisini okumasın: yakalama dışında kalabilen düz pencereye geçilir.
@@ -363,7 +371,8 @@ class TranslationOverlay:
         if window is self.solid:
             if not window.excluded:
                 log.warning('Katman yakalama dışına alınamadı; bölgenin dışında bir konum seçin')
-            window.setWindowOpacity(1.0 if over_region else s['seffaflik'])  # özgün yazıyı örterken alttan görünmesin
+            # Özgün yazı alttan görünmesin; ama tam opak pencerenin altını Windows çizmez ve yakalama siyah gelir
+            window.setWindowOpacity(0.99 if over_region else min(0.99, s['seffaflik']))
         if window is not self.window or not window.isVisible():
             (self.glass if window is self.solid else self.solid).hide()
             self.window = window

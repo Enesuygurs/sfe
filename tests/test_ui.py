@@ -14,13 +14,15 @@ from core.history import History
 
 
 class FakePipeline:
-    paused, last_read = True, None
+    paused, last_read, last_text = True, None, ''
 
     def __init__(self):
         self.resets = 0
 
     def reset(self):
         self.resets += 1
+
+    region_changed = reset
 
     def set_paused(self, paused):
         self.paused = paused
@@ -70,7 +72,7 @@ def control(gui, page, key):
 
 
 def test_every_setting_is_reachable(gui):
-    shown = {key for page in gui.window.pages.values() for key in page.fields}
+    shown = {key for name in gui.window.nav for key in gui.window.pages[name].fields}
     assert set(cfg.SCHEMA) - {'top', 'left', 'width', 'height'} == shown
 
 
@@ -268,3 +270,104 @@ def test_listening_needs_no_area(gui, monkeypatch):
     monkeypatch.setattr('core.listen.installed', lambda *a: True)
     gui.update_listener()
     assert started == [('base', 'eng')]
+
+
+def test_speaker_name_has_its_own_colour(gui):
+    from ui.home import named_html
+    SETTINGS.update(font_rengi='#FFFFFF', isim_rengi='#FF0000')
+    event = {'type': 'ceviri', 'text': 'Mira: Kaç <!>\nDur', 'source': 'x', 'replace': False, 'names': ['Mira'], 'plain': 'Kaç'}
+    gui.handle(event)
+    block = gui.overlay._art.boxes[0][3][0]
+    runs = [(text, color) for _, text, color in block._runs(100, 0, 'beyaz', 'kirmizi')]
+    assert runs == [('Mira:', 'kirmizi'), (' Kaç <!>', 'beyaz'), ('Dur', 'beyaz')]
+    html = named_html(event)
+    assert html.count('<span') == 1 and '&lt;!&gt;<br>Dur' in html
+
+
+def test_subtitle_file_page(gui, tmp_path, monkeypatch):
+    path = tmp_path / 'film.srt'
+    path.write_text('1\n00:00:01,000 --> 00:00:02,000\nHello\n', encoding='utf-8')
+    monkeypatch.setattr('core.subtitles.Translator.translate_many', lambda self, texts, s, context=None: ['Merhaba'] * len(texts))
+    page = gui.window.pages['file']
+    assert page.work.isHidden()
+    page.open(str(path))
+    assert not page.work.isHidden() and '5' in page.status.text()
+    page.target.setCurrentIndex(page.target.findData('EN-US'))
+    page.target.changed.emit('EN-US')
+    assert not page.start_button.isEnabled() and SETTINGS['hedef_dil'] != 'EN-US'
+    page.target.setCurrentIndex(page.target.findData('TR'))
+    page.target.changed.emit('TR')
+    page.start_button.click()
+    end = time.monotonic() + 3
+    while gui.file_job.running and time.monotonic() < end:
+        QTest.qWait(20)
+    page.update_state()
+    assert 'Merhaba' in (tmp_path / 'film.tr.srt').read_text(encoding='utf-8-sig')
+    assert not page.folder_button.isHidden() and page.start_button.isHidden()
+
+
+def test_shared_profile_is_added_and_shown_before_sharing(gui, monkeypatch):
+    from PySide6.QtWidgets import QPlainTextEdit
+    page = gui.window.pages['profiles']
+    page.titles = ['Bir Oyun', 'Başka']
+    page._show_gallery()
+    page.install_shared('Bir Oyun', {'oyun': 'oyun.exe', 'ekran': [1920, 1080], 'alanlar': [[500, 900, 900, 90]], 'ayarlar': {'esik_degeri': 77}})
+    assert cfg.profile_game('Bir Oyun') == 'oyun.exe' and SETTINGS['esik_degeri'] != 77
+    gui.load_profile('Bir Oyun')
+    assert SETTINGS['esik_degeri'] == 77 and SETTINGS['width'] >= 10
+    page.install_shared('Bozuk', {'ayarlar': {}})
+    assert 'Bozuk' not in cfg.list_profiles()
+    opened = []
+    monkeypatch.setattr('ui.pages.QDesktopServices.openUrl', lambda url: opened.append(url.toString()))
+    page._share('Bir Oyun')
+    from ui.widgets import Confirm
+    dialog = gui.window.findChildren(Confirm)[-1]
+    assert '"esik_degeri": 77' in dialog.findChild(QPlainTextEdit).toPlainText() and not opened
+    dialog.accept.click()
+    assert len(opened) == 1 and opened[0].startswith('https://github.com/Enesuygurs/sfe/new/main/oyun_profilleri?filename=')
+
+
+def test_found_area_is_not_saved_and_manual_choice_wins(gui, monkeypatch):
+    monkeypatch.setattr(gui.finder, 'start', lambda: setattr(gui.finder, '_thread', True))
+    region = {'left': 10, 'top': 10, 'width': 200, 'height': 40}
+    assert SETTINGS['otomatik_alan'] and gui.can_run()
+    gui.pipeline.paused = False
+    gui.handle({'type': 'durum', 'paused': False})
+    gui.change({'font_boyutu': 31})  # bekleyen bir ayar varken bulunan alan değişiklik sayılmaz
+    gui.handle({'type': 'alan', 'region': region})
+    assert SETTINGS['width'] == 200
+    gui.flush()
+    assert SETTINGS['width'] == 200 and gui.finder.running
+    gui._set_region({**region, 'width': 300})
+    assert not SETTINGS['otomatik_alan'] and not gui.finder.running and SETTINGS['width'] == 300
+    gui.handle({'type': 'alan', 'region': region})  # geç kalan olay
+    assert SETTINGS['width'] == 300
+
+
+def test_cover_hides_only_the_real_subtitle(gui):
+    SETTINGS.update(konum_modu='bolge_uzeri', left=100, top=400, width=900, height=160)
+    shown = []
+    gui.overlay.solid.put = lambda rect, _through: shown.append(rect)
+    gui.handle({'type': 'ortu', 'box': (300, 480, 400, 50), 'keep': False})
+    assert gui.overlay.items[0]['blank'] and shown[-1].contains(300, 480) and shown[-1].contains(699, 529) and shown[-1].width() < 500
+    gui.handle({'type': 'ceviri', 'text': 'Merhaba', 'source': 'Hello', 'replace': False})
+    assert gui.overlay.texts == ['Merhaba'] and len(gui.overlay.items) == 1 and shown[-1].contains(300, 480)
+    gui.handle({'type': 'ortu', 'box': (300, 430, 400, 100), 'keep': True})
+    assert gui.overlay.texts == ['Merhaba'] and shown[-1].contains(300, 430)
+
+
+def test_cover_goes_away_when_translation_fails(gui):
+    SETTINGS.update(konum_modu='bolge_uzeri', left=100, top=400, width=900, height=160)
+    gui.handle({'type': 'ortu', 'box': (300, 480, 400, 50), 'keep': False})
+    gui.overlay.keep_alive()
+    assert gui.overlay.items[0]['death'] < time.monotonic() + 3.1
+    gui.handle({'type': 'hata', 'kind': 'ag'})
+    assert not any(item.get('blank') for item in gui.overlay.items)
+
+
+def test_theme_changes_at_once_and_keeps_the_page(gui):
+    from ui.theme import C
+    gui.window.go('appearance')
+    gui.change({'tema': 'acik'})
+    QTest.qWait(20)
+    assert C.bg == '#F1F3EF' and gui.window.current == 'appearance' and set(gui.window.pages) <= {'appearance', 'home'}

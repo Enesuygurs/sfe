@@ -7,6 +7,7 @@ SFE paketinde şu açık kaynaklı bileşenler bulunur. Her biri kendi lisansıy
 | Tesseract OCR ve İngilizce dil verisi | Apache-2.0 | https://github.com/tesseract-ocr/tesseract |
 | Leptonica (Tesseract'ın görüntü kitaplığı) | BSD-2-Clause | https://github.com/DanBloomberg/leptonica |
 | RapidOCR ve PP-OCRv4 modelleri | Apache-2.0 | https://github.com/RapidAI/RapidOCR |
+| py3langid | BSD-3-Clause | https://github.com/adbar/py3langid |
 | ONNX Runtime | MIT | https://github.com/microsoft/onnxruntime |
 | sherpa-onnx | Apache-2.0 | https://github.com/k2-fsa/sherpa-onnx |
 | SoundCard | BSD-3-Clause | https://github.com/bastibe/SoundCard |

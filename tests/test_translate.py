@@ -5,8 +5,8 @@ import threading
 import pytest
 
 import core.translate as tr
-from core.languages import google_target, libre_target, same_language
-from core.translate import (DeepLService, GoogleService, LibreTranslateService, TranslationCache, TranslationError,
+from core.languages import google_target, same_language
+from core.translate import (DeepLService, GoogleService, TranslationCache, TranslationError,
                             Translator)
 
 
@@ -41,11 +41,12 @@ def test_deepl_errors(deepl_server, status, kind):
 
 
 def test_deepl_without_key_and_offline(monkeypatch):
+    monkeypatch.setattr(GoogleService, 'urls', ('http://127.0.0.1:1',))
     with pytest.raises(TranslationError) as e:
         DeepLService('')
     assert e.value.kind == 'anahtar'
     with pytest.raises(TranslationError) as e:
-        LibreTranslateService('http://127.0.0.1:1').translate('x', 'eng', 'TR')
+        GoogleService().translate('x', 'eng', 'TR')
     assert e.value.kind == 'ag'
 
 
@@ -61,14 +62,8 @@ def test_google(http_server, monkeypatch):
     assert e.value.kind == 'hiz'
 
 
-def test_libretranslate(http_server):
-    http_server.handler = lambda *_: (200, b'{"translatedText": "Merhaba"}')
-    assert LibreTranslateService(http_server.url + '/').translate('Hello', 'chi_sim', 'PT-BR') == 'Merhaba'
-    assert json.loads(http_server.requests[0][2]) == {'q': 'Hello', 'source': 'zh-Hans', 'target': 'pt-BR', 'format': 'text'}
-
-
 def test_language_codes():
-    assert google_target('ZH-HANT') == 'zh-TW' and google_target('TR') == 'tr' and libre_target('EN-GB') == 'en'
+    assert google_target('ZH-HANT') == 'zh-TW' and google_target('TR') == 'tr'
     assert same_language('eng', 'EN-US') and not same_language('eng', 'TR') and not same_language('chi_sim', 'ZH-HANT')
 
 
@@ -119,7 +114,6 @@ def test_cache_depends_on_context(fakes, settings):
 
 
 def test_fallback_and_cooldown(fakes, settings, monkeypatch):
-    settings['yedek_servis'] = 'google'
     fakes['deepl'].error = 'kota'
     t = Translator()
     assert t.translate('A', settings).text == 'google:A' and t.translate('B', settings).service == 'google'
@@ -131,6 +125,19 @@ def test_fallback_and_cooldown(fakes, settings, monkeypatch):
     fakes['deepl'].error = None
     t.reset()
     assert t.translate('D', settings).service == 'deepl'
+
+
+def test_automatic_switching_choices(fakes, settings):
+    settings.update(ceviri_servis='google', api_anahtari='')
+    fakes['google'].error = 'ag'
+    with pytest.raises(TranslationError):
+        Translator().translate('A', settings)
+    assert not fakes['deepl'].calls  # anahtar yoksa DeepL denenmez
+    settings['api_anahtari'] = 'x'
+    assert Translator().translate('A', settings).service == 'deepl'
+    settings['otomatik_gecis'] = False
+    with pytest.raises(TranslationError):
+        Translator().translate('A', settings)
 
 
 def test_translator_is_thread_safe(fakes, settings):
@@ -146,46 +153,6 @@ def test_translator_is_thread_safe(fakes, settings):
     [x.start() for x in threads]
     [x.join() for x in threads]
     assert not errors
-
-
-def llm_answer(text):
-    return lambda path, body: (200, json.dumps({'choices': [{'message': {'content': text}}]}).encode())
-
-
-def test_llm_request(http_server):
-    from core.translate import LLMService
-    http_server.handler = llm_answer('<think>düşünüyorum</think>\n"Merhaba John."')
-    service = LLMService(http_server.url + '/v1/', 'model-a', 'gizli', 'Kate bir kadın.')
-    assert service.translate('Hello John.', 'eng', 'TR', 'Önceki', 'prefer_less', {'John': 'Can'}) == 'Merhaba John.'
-    body = json.loads(http_server.requests[0][2])
-    system = body['messages'][0]['content']
-    assert http_server.requests[0][1] == '/v1/chat/completions' and body['messages'][1]['content'] == 'Hello John.'
-    assert all(x in system for x in ('English', 'Önceki', 'John = Can', 'Kate bir kadın.', 'informal'))
-    http_server.handler = lambda *_: (200, b'{"data": [{"id": "b"}, {"id": "a"}]}')
-    assert service.models() == ['a', 'b']
-
-
-def test_llm_errors(http_server):
-    from core.translate import LLMService
-    cases = [((404, b'{}'), 'model'), ((401, b'{}'), 'anahtar'), ((200, b'{}'), 'servis'), ((400, b'{}'), 'servis')]
-    for answer, kind in cases:
-        http_server.handler = lambda *_: answer
-        with pytest.raises(TranslationError) as e:
-            LLMService(http_server.url, 'm').translate('Hi.', 'eng', 'TR')
-        assert e.value.kind == kind
-    http_server.handler = llm_answer('x' * 900)  # sayıklayan model
-    with pytest.raises(TranslationError):
-        LLMService(http_server.url, 'm').translate('Hi.', 'eng', 'TR')
-    with pytest.raises(TranslationError) as e:
-        LLMService(http_server.url, '').translate('Hi.', 'eng', 'TR')
-    assert e.value.kind == 'model'
-
-
-def test_llm_without_temperature(http_server):
-    from core.translate import LLMService
-    good = llm_answer('Selam')
-    http_server.handler = lambda path, body: (400, b'{}') if b'temperature' in body else good(path, body)
-    assert LLMService(http_server.url, 'm').translate('Hi.', 'eng', 'TR') == 'Selam'
 
 
 def test_deepl_glossary(monkeypatch):
@@ -218,13 +185,14 @@ def test_deepl_glossary(monkeypatch):
     assert log[-1] == ('Can is here.', None)
 
 
-def test_terms_reach_plain_services_and_cache(http_server):
+def test_terms_reach_plain_services_and_cache(http_server, monkeypatch):
     from config_manager import DEFAULTS
-    http_server.handler = lambda *_: (200, b'{"translatedText": "x"}')
-    s = dict(DEFAULTS, ceviri_servis='libretranslate', yedek_servis='yok', libretranslate_adresi=http_server.url, sozluk='John => Can')
+    monkeypatch.setattr(GoogleService, 'urls', (http_server.url + '/g',))
+    http_server.handler = lambda *_: (200, b'[[["x"]]]')
+    s = dict(DEFAULTS, ceviri_servis='google', sozluk='John => Can')
     t = Translator()
     t.translate('John is here.', s), t.translate('John is here.', s)
-    assert [json.loads(r[2])['q'] for r in http_server.requests] == ['Can is here.']
+    assert ['q=Can+is+here.' in r[1] for r in http_server.requests] == [True]
     s['sozluk'] = 'John => Cem\nKate => Kader'
     assert not t.translate('John is here.', s).cached
     s['sozluk'] = 'John => Cem'  # satırda geçmeyen terim önbelleği bozmaz

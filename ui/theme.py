@@ -49,7 +49,8 @@ def apply_theme(app, choice):
     C.__dict__.update(DARK if dark else LIGHT)
     families = set(QFontDatabase.families())
     _family[:] = next((pair for pair in FAMILIES if families.issuperset(pair)), FAMILIES[-1])
-    app.setStyle('Fusion')
+    if app.style().name() != 'fusion':
+        app.setStyle('Fusion')
     app.setFont(font())
     app.setStyleSheet(STYLE % C.__dict__)
 

@@ -2,7 +2,7 @@
 
 Tarama: yakala -> kare değişmediyse OCR'ı atla -> oku -> tekrar mı? -> çeviriye ver.
 Çeviri ayrı iş parçacığındadır; yavaş bir yanıt taramayı durdurmaz. Arayüze `emit(olay)` ile haber verilir:
-  ceviri(text, source, replace[, ms, cached]) | canli | hata(kind) | durum(paused) | ocr_hatasi(kind) | uyari(kind)
+  ortu(box, keep): gerçek altyazının yeri | ceviri(text, source, replace, names, plain[, ms, cached, service]) | canli | hata(kind) | durum(paused) | ocr_hatasi(kind) | uyari(kind) | dil(lang)
 """
 import logging
 import threading
@@ -10,8 +10,12 @@ import time
 from collections import deque
 from dataclasses import dataclass
 
-from . import capture, imaging
+from . import capture, imaging, rapid
+from .detect import LATIN, LanguageWatcher
 from .ocr import OcrError
+from .finder import text_box
+from .rolling import RollingCaption
+from .speakers import translate_spoken
 from .textutil import (apply_rules, is_growing, is_same, long_enough, looks_complete, parse_rules)
 from .languages import same_language
 from .translate import TranslationError
@@ -23,6 +27,7 @@ CHECK_GAP = 0.1        # harf harf yazılan metinde iki kontrol arası
 BLACK_SCANS = 20       # bu kadar tarama boyunca bölge simsiyahsa ekranın yakalanıp yakalanmadığına bakılır
 MAX_PENDING = 2        # hizmet yavaşsa en eski bekleyen satır bırakılır
 RETRY_DELAYS = (1, 3, 6)
+SCRIPT_CHECK, SCRIPT_CHECK_SLOW = 1, 5  # Latin harfli olmayan dilde okunan karelerin dilini yoklama aralığı (sn)
 RETRYABLE = ('ag', 'hiz', 'servis')
 
 
@@ -45,6 +50,10 @@ class Pipeline:
         self.emit = emit
         self.channel = channel
         self._grab = grab
+        self.in_place = lambda: True  # izlenen pencere kaydıysa okunmaz: alanda başka bir şey vardır
+        self.languages = LanguageWatcher()
+        self._rolling = RollingCaption()
+        self._script_time, self._script_checks = 0.0, 0
         self.paused = True
         self._wake = threading.Event()
         self._stop = threading.Event()
@@ -99,6 +108,10 @@ class Pipeline:
             self.context.clear()
         self._reset_requested = True
 
+    def region_changed(self):
+        self.reset()
+        self._wake.set()
+
     @property
     def last_read(self):
         """Son okuma (arayüzdeki süre ve güven bilgisi için); yoksa None."""
@@ -113,6 +126,8 @@ class Pipeline:
         self._last_result = None
         self._blank = 0
         self._black = 0
+        self._rolling.reset()
+        self._covered = ''  # yeri bildirilen son metin
 
     def _scan_loop(self):
         while not self._stop.is_set():
@@ -150,7 +165,6 @@ class Pipeline:
         self._signature = signature
         self._last_result = self.reader.read(img, self.settings)
         r = self._last_result
-        log.debug('OCR %.0f ms, güven %.0f, %s: %r', r.ms, r.confidence, r.reason, r.text or r.raw)
         return r
 
     def scan_once(self):
@@ -161,6 +175,8 @@ class Pipeline:
         generation = self._generation
         self.stats['tarama'] += 1
         img = self._grab(region)
+        if not self.in_place():
+            return
         self._check_black(img, region)
         signature = self.reader.signature(img, s)
         if s['degismeyen_kareyi_atla'] and self._last_result and imaging.looks_unchanged(self._signature, signature):
@@ -168,21 +184,72 @@ class Pipeline:
             result = self._last_result
         else:
             result = self._read(img, signature)
+            self._check_script(img)
 
         text = result.text
         if not text or not long_enough(text, s['kaynak_metin_min_uzunluk']):
             self._on_blank()
             return
         self._blank = 0
+        rolling, chunk = self._rolling.feed(text, time.monotonic())
+        if chunk:
+            self._submit(Job(chunk, False, generation, time.time()))
+            self._watch_latin(chunk)
+        if rolling:
+            self._cover(img, text, region, True)
+            self.last_text = text
+            self.emit({'type': 'canli'})
+            return
         if self._is_repeat(text):
             self.emit({'type': 'canli'})
             return
+        self._cover(img, text, region, is_growing(text, self.last_text))
         text = self._wait_until_typed(text, region)
         if self._is_repeat(text) or generation != self._generation:
             return
         replace = is_growing(text, self.last_text)
         self.last_text = text
         self._submit(Job(text, replace, generation, time.time()))
+        self._watch_latin(text)
+
+    def _cover(self, img, text, region, keep):
+        """Çeviri gerçek altyazının üstünü kapatacaksa yazının ekrandaki yerini bildirir."""
+        if self.settings['konum_modu'] != 'bolge_uzeri' or text == self._covered or not rapid.installed():
+            return
+        self._covered = text
+        box = text_box(img)
+        if box and not self._reset_requested:
+            x, y, w, h = box
+            self.emit({'type': 'ortu', 'box': (region['left'] + x, region['top'] + y, w, h), 'keep': keep})
+
+    def _watch_latin(self, text):
+        if self.settings['kaynak_dil'] in LATIN:
+            self._watch_language(text)
+
+    def _watch_language(self, text):
+        s = self.settings
+        if self.channel or not s['otomatik_dil']:
+            return
+        try:
+            lang = self.languages.add(text, s['kaynak_dil'], s['hedef_dil'])
+        except Exception as e:
+            log.warning('Dil tanınamadı: %s', e)
+            return
+        if lang:
+            self.emit({'type': 'dil', 'lang': lang})
+
+    def _check_script(self, img):
+        """Seçili dil Latin harfli değilse Tesseract Latin yazıyı o dilin harfleriyle okur; kare ayrıca RapidOCR'a okutulur."""
+        s, now = self.settings, time.monotonic()
+        if self.channel or not s['otomatik_dil'] or s['kaynak_dil'] in LATIN or not rapid.installed():
+            return
+        if now - self._script_time < (SCRIPT_CHECK if self._script_checks < 20 else SCRIPT_CHECK_SLOW):
+            return
+        self._script_time = now
+        self._script_checks += 1
+        text, confidence = rapid.shared().read(img)
+        if confidence >= 90:
+            self._watch_language(text)
 
     def _check_black(self, img, region):
         """Oyun yakalanamıyorsa program sessizce beklemesin; bir kez haber verilir."""
@@ -200,6 +267,11 @@ class Pipeline:
     def _on_blank(self):
         self._blank += 1
         if self._blank == BLANK_SCANS and self.last_text:
+            rest = self._rolling.flush()
+            self._rolling.reset()
+            if rest:
+                self._submit(Job(rest, False, self._generation, time.time()))
+            self._covered = ''
             self.last_text = ''  # aynı cümle yeniden belirirse yine gösterilsin
             self.history.close_last(channel=self.channel)
 
@@ -215,6 +287,7 @@ class Pipeline:
             if not newer or not is_growing(newer, text):
                 break
             text = newer
+            self._cover(img, text, region, True)
         return text
 
     # --- Çeviri ---
@@ -275,21 +348,19 @@ class Pipeline:
         s = self.settings
         source = apply_rules(job.text, parse_rules(s['kaynak_duzeltmeleri']))
         lines = s['baglam_satir_sayisi']
-        if same_language(s['kaynak_dil'], s['hedef_dil']):
-            text, service, info = source, '', {}
-        else:
-            context = '\n'.join(list(self.context)[-lines:]) if lines else None
-            result = self.translator.translate(source, s, context or None)
-            text, service = result.text, result.service
-            info = {'ms': result.ms, 'cached': result.cached}
+        context = '\n'.join(list(self.context)[-lines:]) if lines else None
+        rules = parse_rules(s['ceviri_duzeltmeleri'])
+        result = translate_spoken(self.translator, source, s, context or None, lambda t: apply_rules(t, rules))
+        info = {}
+        if not same_language(s['kaynak_dil'], s['hedef_dil']):
+            info = {'ms': result.ms, 'cached': result.cached, 'service': result.service}
             self.stats['onbellek' if result.cached else 'ceviri'] += 1
-            log.debug('Çeviri (%s, %.0f ms, önbellek=%s): %r', service, result.ms, result.cached, text)
         with self._jobs_ready:
             if job.generation != self._generation:
                 return  # bu arada duraklatıldı ya da bölge değişti
             if job.replace and self.context:
                 self.context.pop()
             self.context.append(source)
-        text = apply_rules(text, parse_rules(s['ceviri_duzeltmeleri']))
-        self.history.add(source, text, service, start=job.created, replace=job.replace, channel=self.channel)
-        self.emit({'type': 'ceviri', 'text': text, 'source': source, 'replace': job.replace, **info})
+        self.history.add(source, result.text, result.service, start=job.created, replace=job.replace, channel=self.channel)
+        self.emit({'type': 'ceviri', 'text': result.text, 'source': source, 'replace': job.replace, 'names': result.names,
+                   'plain': result.plain, **info})

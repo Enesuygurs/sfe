@@ -1,6 +1,6 @@
 # Subtitles for Everyone (SFE)
 
-A powerful real-time screen text translation application that instantly translates subtitles and text overlays in movies, TV shows, games, and any on-screen content using Tesseract OCR and DeepL, Google Translate or a self-hosted LibreTranslate server. Break language barriers and enjoy global content without missing a beat!
+A powerful real-time screen text translation application that instantly translates subtitles and text overlays in movies, TV shows, games, and any on-screen content using Tesseract OCR and DeepL or Google Translate. Break language barriers and enjoy global content without missing a beat!
 
 **Demo Video**: The videos below are for promotional purposes only and may contain commercial images. Copyright belongs to the game developers. They are used for educational/demo purposes.
 
@@ -17,22 +17,25 @@ A powerful real-time screen text translation application that instantly translat
 - Automatic image mode that also reads coloured subtitles, plus HSV colour filter, grayscale, adaptive, Otsu and brightness modes
 - Live preview on the Reading page: see what the OCR sees, click the subtitle to pick its colour, adjust the ranges
 - When Tesseract is unsure (busy backgrounds, decorative game fonts) RapidOCR takes over, and Tesseract returns when the scene gets easy again (English and Chinese)
-- Finds the subtitle area by itself, and reads up to three more areas at the same time
+- Finds the subtitle area by itself: it watches the window in front, waits for text that appears and changes in one place, follows the window when it moves, and remembers the area for each program. Up to three more areas can be read at the same time
 - Switches to DXGI capture when a game gives a black picture, and says so when a game hides everything in exclusive full screen
 - Small text is enlarged automatically; 16 source languages (missing language data can be downloaded from the settings)
 - Typewriter-style text is translated once it is complete, and small changes such as "It is over" / "It is not over" are noticed
 
 **Translating**
-- DeepL (with previous lines as context and optional formality), Google Translate (unofficial, no key), LibreTranslate (your own server) or an AI model through any OpenAI-compatible address, for example Ollama on your own computer
-- Notes about the game (characters, tone) and a glossary for names and terms; rule lists can be exported and shared
-- Optional fallback service when the first one is out of quota or offline
+- DeepL (with previous lines as context and optional formality) and Google Translate (unofficial, no key)
+- A glossary for names and terms; rule lists can be exported and shared
+- Automatic switching to the other service when the first one is out of quota or offline (can be turned off)
+- Detects when the subtitle language changes: English, Turkish, German, French, Spanish, Italian, Portuguese, Dutch and Polish; other languages are chosen by hand
 - Memory cache and optional on-disk cache, so repeated lines are free
 - Correction lists for OCR mistakes
 - Used DeepL quota on the home page
+- Translates SRT and VTT files: times and formatting stay, the result is saved next to the file, and a stopped translation continues where it was
 
 **Showing the result**
-- Overlay that can be placed freely (drag it), above, below or on top of the subtitle; it is never captured by the program itself
+- Overlay that can be placed freely (drag it), above or below the subtitle, or exactly over it so that only the translation is visible; it is never captured by the program itself
 - Font, colour, outline, box opacity and corners, width, number of lines, click-through, source text, with a live preview of every change
+- In lines such as "Mira: Hello" the speaker's name is not translated and has its own colour
 - The translation stays as long as its source is on screen
 - History with search and export to SRT, TXT or CSV
 - One-off translation: press F7 and drag over a letter or an item description
@@ -45,6 +48,7 @@ A powerful real-time screen text translation application that instantly translat
 - Every change is applied and saved at once; there is no Save button
 - First-run setup, dark, light or system theme, interface in 10 languages
 - Profiles, for example one per game, loaded when that game comes to the front; import, export and reset of the settings
+- Profiles shared by others in [oyun_profilleri](oyun_profilleri/README.md): area, colours and glossary, adapted to your screen
 - Can start with Windows and tells you about new versions
 - Global hotkeys, tray menu, several monitors, high-DPI screens
 - API keys never enter exports, profiles or the log, and they can be stored encrypted for your Windows account
@@ -54,7 +58,7 @@ A powerful real-time screen text translation application that instantly translat
 - Windows 10 (version 2004 or later) or Windows 11
 - Python 3.11 or later
 - [Tesseract OCR](https://github.com/UB-Mannheim/tesseract/wiki) 5 (only when running from source; the packaged version contains it)
-- A [DeepL API key](https://www.deepl.com/pro-api) if you use DeepL (Google and LibreTranslate need none)
+- A [DeepL API key](https://www.deepl.com/pro-api) if you use DeepL (Google needs none)
 
 ## Installation
 
@@ -66,7 +70,7 @@ venv\Scripts\python -m pip install -r requirements.txt
 venv\Scripts\python sfe.py
 ```
 
-On the first run the program checks for Tesseract (found automatically if it is in the usual place) and asks for the target language and the service. Then you mark the subtitle area with the mouse.
+On the first run the program checks for Tesseract (found automatically if it is in the usual place) and asks for the target language and the service. Then bring the film or game to the front: the subtitle area is found when the first subtitles appear. Press F8 to mark the area with the mouse instead; an area marked by hand is never changed by the program.
 
 **Updating from 1.x:** your `config.ini` is read as it is and keeps its values; new settings get their defaults. Install the new requirements, preferably in a new virtual environment. `ttkthemes`, `pystray` and `googletrans` are no longer used.
 
@@ -75,7 +79,7 @@ On the first run the program checks for Tesseract (found automatically if it is 
 | Default key | Action |
 | --- | --- |
 | F7 | Translate a spot on the screen once |
-| F8 | Select the subtitle area |
+| F8 | Select the subtitle area by hand |
 | F9 | Pause / resume |
 | F10 | Exit |
 | not set | Translate once, show/hide the translation, reading aloud on/off, open the history |
@@ -86,30 +90,31 @@ All keys can be changed on the **Hotkeys** page. Closing the window leaves the p
 
 1. On the **Reading** page use the **Automatic** reading method (the default for new installations).
 2. If that is not enough, click the subtitle in the picture there to pick its colour and check the text shown below it.
-3. Select the area closely around the subtitle, without moving parts of the picture.
+3. Select the area by hand (F8), closely around the subtitle, without moving parts of the picture.
 4. For very small text set **Enlarge the image** to 2× or 3×.
 
 ## Settings
 
 | Page | Contents |
 | --- | --- |
-| Translation | Source and target language, service and fallback, API key and its protection, LibreTranslate address, AI model and notes about the game, tone, context lines, cache |
-| Reading | Live preview, area, extra areas, reading method, colour ranges, enlargement, scan interval, waiting time for typed text, similarity, minimum length and confidence, engine, capture method |
+| Translation | Source and target language, language detection, service and automatic switching, API key and its protection, tone, context lines, cache |
+| Reading | Live preview, automatic or manual area, extra areas, reading method, colour ranges, enlargement, scan interval, waiting time for typed text, similarity, minimum length and confidence, engine, capture method |
+| Subtitle file | Languages of the file, keeping the original lines (these do not change the settings) |
 | Sound | Reading aloud: voice, speed, volume. Translating speech: model |
-| Appearance | Preview, font, colours, outline, box, position, width, number of lines, display time, area marker |
+| Appearance | Preview, font, colours, outline, speaker's name, box, position, width, number of lines, display time |
 | Hotkeys | Eight actions, each with a key or key combination |
 | Corrections | Find and replace rules before and after translation, glossary |
-| Profiles | Save, load, update, delete, link to a game |
-| General | Interface language, theme, start-up, Tesseract path, history size, detailed log, data folder, export, import, reset |
+| Profiles | Save, load, update, delete, link to a game, add shared profiles, share your own |
+| General | Interface language, theme, start-up, Tesseract path, history size, data folder, export, import, reset |
 
-`config.ini`, `sfe.log`, `profiller/`, `tessdata/`, `ses_modelleri/`, `kelimeler.json` and the disk cache are kept next to the program (the packaged version uses `%APPDATA%` unless a `config.ini` lies beside the exe). Set `SFE_DATA_DIR` to use another folder.
+`config.ini`, `sfe.log`, `profiller/`, `tessdata/`, `ses_modelleri/`, `kelimeler.json`, `altyazi_alanlari.json` (areas found for each program) and the disk cache are kept next to the program (the packaged version uses `%APPDATA%` unless a `config.ini` lies beside the exe). Set `SFE_DATA_DIR` to use another folder.
 
 ## How It Works
 
 ```
 capture (GDI/DXGI) -> unchanged? skip -> Tesseract / RapidOCR -> clean-up -> new sentence?
                                                                               |
-overlay + history <- corrections <- service / fallback / cache <- translation thread
+overlay + history <- corrections <- service / other service / cache <- translation thread
 ```
 
 Scanning and translating run in separate threads, so a slow service does not delay reading.
@@ -169,6 +174,7 @@ lang/                interface texts
 tests/               automated tests (no network, no API key)
 olcum/               measurement scripts
 tools/paketle.py     packaging
+oyun_profilleri/     shared profiles
 ```
 
 ## Troubleshooting
@@ -179,7 +185,7 @@ tools/paketle.py     packaging
 - **The overlay is not visible in a game:** use borderless or windowed mode; exclusive full screen hides other windows. The program shows a warning when it notices this.
 - **No voice for your language:** add one in Windows Settings under Time & language > Speech.
 - **Hotkeys do not work in a program that runs as administrator:** start SFE as administrator too.
-- **Anything else:** turn on the detailed log and look at `sfe.log`.
+- **Anything else:** look at `sfe.log` in the data folder.
 
 ## License
 
